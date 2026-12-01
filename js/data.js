@@ -1,141 +1,144 @@
-/* AGAP Web — dummy data taken from the Figma WEB PAGE designs.
-   Rows shown in the designs are kept exactly; the remaining records are filled in
-   so that totals match the designs (56 batches, fish share 50/32/18, samahan counts). */
+/* AGAP Web — dummy data for the demo.
+   Batch rows from the original Figma designs (B-1039 … B-1048) are kept; the rest of
+   October and November 2026 is generated with a fixed seed so it never changes. */
 
 const DEMO_PASSWORD = 'agap2026demo';
-
 const PROVINCE = 'Camarines Norte';
+const TODAY = '2026-11-23';          // the demo's "today"
+const NOW_LABEL = '10:42 AM';
+
 /* Associations are named after real coastal barangays of Camarines Norte */
 const SAMAHAN = {
-  'Colasi':          { full: 'Colasi Fisherfolk Association',          town: 'Mercedes', operator: 'Juan Dela Cruz' },
-  'Bagasbas':        { full: 'Bagasbas Fisherfolk Association',        town: 'Daet',     operator: 'Ana Reyes' },
-  'Calangcawan Sur': { full: 'Calangcawan Sur Fisherfolk Association', town: 'Vinzons',  operator: 'Pedro Lim' },
-  'Caringo':         { full: 'Caringo Fisherfolk Association',         town: 'Mercedes', operator: 'Luz Garcia' }
+  'Colasi':          { full: 'Colasi Fisherfolk Association',          town: 'Mercedes' },
+  'Bagasbas':        { full: 'Bagasbas Fisherfolk Association',        town: 'Daet' },
+  'Calangcawan Sur': { full: 'Calangcawan Sur Fisherfolk Association', town: 'Vinzons' },
+  'Caringo':         { full: 'Caringo Fisherfolk Association',         town: 'Mercedes' },
+  'Pambuhan':        { full: 'Pambuhan Fisherfolk Association',        town: 'Mercedes' }
 };
 
 const POWER_ICON = { Electric: 'ϟ', Biomass: '♨', Solar: '☀' };
 
+/* Fish types the admin can extend on the Fish types page.
+   Colours follow the validated categorical order and stay with the fish, never its rank. */
+const FISH_PALETTE = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'];
+const FISH_TYPES = [
+  { name: 'Galunggong', english: 'Round scad', active: true },
+  { name: 'Tamban',     english: 'Sardine',    active: true },
+  { name: 'Dilis',      english: 'Anchovy',    active: true }
+];
+
+/* run = the batch drying right now on that device (today) */
 const DEVICES = [
-  { id: 'AGAP-001', samahan: 'Colasi',      location: 'Colasi, Mercedes',      power: 'Electric', on: true,  lastSeen: 'just now', batch: { id: 'B-1048', fish: 'Galunggong', pct: 68, start: 30, temp: 65, hum: 32, left: '1 h 30 m' } },
-  { id: 'AGAP-002', samahan: 'Bagasbas', location: 'Bagasbas, Daet', power: 'Biomass',  on: true,  lastSeen: 'just now', batch: { id: 'B-1049', fish: 'Tamban', pct: 42, start: 25, temp: 63, hum: 38, left: '2 h 20 m' } },
-  { id: 'AGAP-003', samahan: 'Calangcawan Sur',    location: 'Calangcawan Sur, Vinzons',       power: 'Solar',    on: false, lastSeen: '9:36 AM', offlineFor: '1 h 06 m', batch: null },
-  { id: 'AGAP-004', samahan: 'Colasi',      location: 'Colasi, Mercedes',      power: 'Electric', on: true,  lastSeen: 'just now', batch: { id: 'B-1050', fish: 'Galunggong', pct: 68, start: 30, temp: 65, hum: 33, left: '1 h 30 m' } },
-  { id: 'AGAP-005', samahan: 'Caringo',     location: 'Caringo, Mercedes', power: 'Biomass',  on: true,  lastSeen: 'just now', batch: { id: 'B-1051', fish: 'Tamban', pct: 42, start: 22, temp: 62, hum: 39, left: '2 h 20 m' } },
-  { id: 'AGAP-006', samahan: 'Bagasbas', location: 'Bagasbas, Daet',       power: 'Solar',    on: false, lastSeen: '7:50 AM', offlineFor: '2 h 52 m', batch: null },
-  { id: 'AGAP-007', samahan: 'Caringo',     location: 'Caringo, Mercedes',        power: 'Electric', on: true,  lastSeen: 'just now', batch: { id: 'B-1052', fish: 'Galunggong', pct: 81, start: 30, temp: 64, hum: 30, left: '0 h 50 m', long: '6 h 20 m elapsed' } },
-  { id: 'AGAP-008', samahan: 'Calangcawan Sur',    location: 'Calangcawan Sur, Vinzons',       power: 'Solar',    on: true,  lastSeen: 'just now', batch: { id: 'B-1053', fish: 'Dilis', pct: 55, start: 20, temp: 58, hum: 41, left: '1 h 45 m' } },
-  { id: 'AGAP-009', samahan: 'Colasi',      location: 'Colasi, Mercedes',      power: 'Biomass',  on: true,  lastSeen: 'just now', batch: null },
-  { id: 'AGAP-010', samahan: 'Bagasbas', location: 'Bagasbas, Daet', power: 'Electric', on: true,  lastSeen: 'just now', batch: null },
-  { id: 'AGAP-011', samahan: 'Calangcawan Sur',    location: 'Calangcawan Sur, Vinzons',       power: 'Biomass',  on: false, lastSeen: '8:10 AM', offlineFor: '2 h 32 m', batch: null },
-  { id: 'AGAP-012', samahan: 'Caringo',     location: 'Caringo, Mercedes',        power: 'Solar',    on: false, lastSeen: 'yesterday', offlineFor: '1 day', batch: null }
+  { id: 'AGAP-001', samahan: 'Colasi',          location: 'Colasi, Mercedes',         power: 'Electric', on: true,  lastSeen: 'just now', run: { fish: 'Galunggong', pct: 68, start: 30, temp: 65, hum: 32, left: '1 h 30 m', started: '7:22 AM', elapsed: '3 h 20 m' } },
+  { id: 'AGAP-002', samahan: 'Bagasbas',        location: 'Bagasbas, Daet',           power: 'Biomass',  on: true,  lastSeen: 'just now', run: { fish: 'Tamban', pct: 42, start: 25, temp: 63, hum: 38, left: '2 h 20 m', started: '8:30 AM', elapsed: '2 h 12 m' } },
+  { id: 'AGAP-003', samahan: 'Calangcawan Sur', location: 'Calangcawan Sur, Vinzons', power: 'Solar',    on: false, lastSeen: '9:36 AM', offlineFor: '1 h 06 m', run: null },
+  { id: 'AGAP-004', samahan: 'Colasi',          location: 'Colasi, Mercedes',         power: 'Electric', on: true,  lastSeen: 'just now', run: { fish: 'Galunggong', pct: 68, start: 30, temp: 65, hum: 33, left: '1 h 30 m', started: '7:25 AM', elapsed: '3 h 17 m' } },
+  { id: 'AGAP-005', samahan: 'Caringo',         location: 'Caringo, Mercedes',        power: 'Biomass',  on: true,  lastSeen: 'just now', run: { fish: 'Tamban', pct: 42, start: 22, temp: 62, hum: 39, left: '2 h 20 m', started: '8:35 AM', elapsed: '2 h 07 m' } },
+  { id: 'AGAP-006', samahan: 'Bagasbas',        location: 'Bagasbas, Daet',           power: 'Solar',    on: false, lastSeen: '7:50 AM', offlineFor: '2 h 52 m', run: null },
+  { id: 'AGAP-007', samahan: 'Caringo',         location: 'Caringo, Mercedes',        power: 'Electric', on: true,  lastSeen: 'just now', run: { fish: 'Galunggong', pct: 81, start: 30, temp: 64, hum: 30, left: '0 h 50 m', started: '4:22 AM', elapsed: '6 h 20 m', long: true } },
+  { id: 'AGAP-008', samahan: 'Calangcawan Sur', location: 'Calangcawan Sur, Vinzons', power: 'Solar',    on: true,  lastSeen: 'just now', run: { fish: 'Dilis', pct: 55, start: 20, temp: 58, hum: 41, left: '1 h 45 m', started: '8:05 AM', elapsed: '2 h 37 m' } },
+  { id: 'AGAP-009', samahan: 'Colasi',          location: 'Colasi, Mercedes',         power: 'Biomass',  on: true,  lastSeen: 'just now', run: null },
+  { id: 'AGAP-010', samahan: 'Bagasbas',        location: 'Bagasbas, Daet',           power: 'Electric', on: true,  lastSeen: 'just now', run: null },
+  { id: 'AGAP-011', samahan: 'Calangcawan Sur', location: 'Calangcawan Sur, Vinzons', power: 'Biomass',  on: false, lastSeen: '8:10 AM', offlineFor: '2 h 32 m', run: null },
+  { id: 'AGAP-012', samahan: 'Caringo',         location: 'Caringo, Mercedes',        power: 'Solar',    on: false, lastSeen: 'yesterday', offlineFor: '1 day', run: null },
+  { id: 'AGAP-013', samahan: 'Pambuhan',        location: 'Pambuhan, Mercedes',       power: 'Electric', on: true,  lastSeen: 'just now', run: { fish: 'Tamban', pct: 25, start: 24, temp: 64, hum: 44, left: '3 h 05 m', started: '9:15 AM', elapsed: '1 h 27 m' } },
+  { id: 'AGAP-014', samahan: 'Pambuhan',        location: 'Pambuhan, Mercedes',       power: 'Biomass',  on: true,  lastSeen: 'just now', run: { fish: 'Galunggong', pct: 12, start: 28, temp: 60, hum: 47, left: '3 h 40 m', started: '10:02 AM', elapsed: '0 h 40 m' } },
+  { id: 'AGAP-015', samahan: 'Pambuhan',        location: 'Pambuhan, Mercedes',       power: 'Solar',    on: true,  lastSeen: 'just now', run: null },
+  { id: 'AGAP-016', samahan: 'Colasi',          location: 'Colasi, Mercedes',         power: 'Solar',    on: false, lastSeen: 'Nov 21', offlineFor: '2 days', run: null }
 ];
-
-/* Rows exactly as shown in the designs (Batch History page 1 and page 2, Dashboard recent batches). */
-const FIXED_BATCHES = [
-  { id: 'B-1048', date: '2026-11-11', samahan: 'Colasi',      device: 'AGAP-001', fish: 'Galunggong', start: 30.0, final: null, dur: '3 h 20 m', temp: 65, power: 'Electric', by: 'Juan Dela Cruz', status: 'Running' },
-  { id: 'B-1047', date: '2026-11-11', samahan: 'Bagasbas', device: 'AGAP-002', fish: 'Tamban',     start: 25.0, final: 10.0, dur: '4 h 10 m', temp: 64, power: 'Biomass',  by: 'Ana Reyes',      status: 'Completed' },
-  { id: 'B-1046', date: '2026-11-10', samahan: 'Calangcawan Sur',    device: 'AGAP-003', fish: 'Dilis',      start: 20.0, final: 8.0,  dur: '3 h 40 m', temp: 62, power: 'Solar',    by: 'Pedro Lim',      status: 'Completed' },
-  { id: 'B-1045', date: '2026-11-10', samahan: 'Colasi',      device: 'AGAP-004', fish: 'Galunggong', start: 30.0, final: 12.0, dur: '4 h 05 m', temp: 65, power: 'Electric', by: 'Juan Dela Cruz', status: 'Completed' },
-  { id: 'B-1044', date: '2026-11-09', samahan: 'Caringo',     device: 'AGAP-005', fish: 'Tamban',     start: 22.0, final: 15.0, dur: '2 h 15 m', temp: 61, power: 'Biomass',  by: 'Luz Garcia',     status: 'Stopped' },
-  { id: 'B-1043', date: '2026-11-08', samahan: 'Colasi',      device: 'AGAP-001', fish: 'Galunggong', start: 30.0, final: 12.0, dur: '3 h 20 m', temp: 65, power: 'Electric', by: 'Juan Dela Cruz', status: 'Completed' },
-  { id: 'B-1042', date: '2026-11-08', samahan: 'Bagasbas', device: 'AGAP-002', fish: 'Tamban',     start: 25.0, final: 10.0, dur: '4 h 10 m', temp: 64, power: 'Biomass',  by: 'Ana Reyes',      status: 'Completed' },
-  { id: 'B-1041', date: '2026-11-07', samahan: 'Calangcawan Sur',    device: 'AGAP-003', fish: 'Dilis',      start: 20.0, final: 8.0,  dur: '3 h 40 m', temp: 62, power: 'Solar',    by: 'Pedro Lim',      status: 'Completed' },
-  { id: 'B-1040', date: '2026-11-07', samahan: 'Colasi',      device: 'AGAP-004', fish: 'Galunggong', start: 30.0, final: 12.0, dur: '4 h 05 m', temp: 65, power: 'Electric', by: 'Juan Dela Cruz', status: 'Completed' },
-  { id: 'B-1039', date: '2026-11-06', samahan: 'Caringo',     device: 'AGAP-005', fish: 'Tamban',     start: 22.0, final: 15.0, dur: '2 h 15 m', temp: 61, power: 'Biomass',  by: 'Luz Garcia',     status: 'Stopped' }
-];
-
-/* Fill the remaining 46 records (Nov 1–6) so totals match the report designs:
-   56 batches · Galunggong 28 / Tamban 18 / Dilis 10 · Colasi 16 / Bagasbas 14 / Calangcawan Sur 13 / Caringo 13 */
-const BATCHES = (function build() {
-  const list = FIXED_BATCHES.slice();
-  const fishPool = [].concat(Array(24).fill('Galunggong'), Array(14).fill('Tamban'), Array(8).fill('Dilis'));
-  const samPool = [].concat(Array(12).fill('Colasi'), Array(12).fill('Bagasbas'), Array(11).fill('Calangcawan Sur'), Array(11).fill('Caringo'));
-  // deterministic shuffle so the data never changes between visits
-  let seed = 7;
-  const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
-  const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-  shuffle(fishPool); shuffle(samPool);
-  const devBySam = { 'Colasi': ['AGAP-001', 'AGAP-004', 'AGAP-009'], 'Bagasbas': ['AGAP-002', 'AGAP-006', 'AGAP-010'], 'Calangcawan Sur': ['AGAP-003', 'AGAP-008', 'AGAP-011'], 'Caringo': ['AGAP-005', 'AGAP-007', 'AGAP-012'] };
-  const startKg = { Galunggong: [30, 28, 32], Tamban: [25, 22, 24], Dilis: [20, 18, 21] };
-  const durs = ['3 h 45 m', '4 h 00 m', '4 h 10 m', '3 h 55 m', '4 h 20 m', '3 h 30 m', '4 h 05 m'];
-  const days = ['2026-11-06', '2026-11-05', '2026-11-04', '2026-11-03', '2026-11-02', '2026-11-01'];
-  const perDay = [9, 8, 8, 7, 7, 7]; // Nov 6 … Nov 1 → 46 records
-  let n = 1038, k = 0;
-  days.forEach((d, di) => {
-    for (let c = 0; c < perDay[di]; c++) {
-      if (k >= 46) return;
-      const fish = fishPool[k], sam = samPool[k];
-      const devs = devBySam[sam]; const device = devs[k % devs.length];
-      const dev = DEVICES.find(x => x.id === device);
-      const start = startKg[fish][k % 3];
-      list.push({ id: 'B-' + n, date: d, samahan: sam, device, fish, start, final: +(start * 0.4).toFixed(1), dur: durs[k % durs.length], temp: 60 + (k % 6), power: dev.power, by: SAMAHAN[sam].operator, status: 'Completed' });
-      n--; k++;
-    }
-  });
-  return list;
-})();
-
-/* Batch detail extras taken from the designs */
-const BATCH_DETAILS = {
-  'B-1048': { readings: [[ '7:22', 30 ], [ '8:22', 26 ], [ '9:22', 22 ], [ '10:22', 19 ], [ '10:42', 18 ]], note: '“Drying is in progress. Fish trays were checked before starting.”', noteBy: 'Juan Dela Cruz', noteMeta: 'Colasi · Nov 11, 7:20 AM',
-    timeline: [['✓ Started', '7:22 AM · Electric'], ['↻ Drying', '10:42 AM · 68% complete'], ['◷ Estimated time left', '1 h 30 m']] },
-  'B-1047': { readings: [['8:00', 25], ['9:00', 20.5], ['10:00', 16], ['11:00', 12.5], ['12:05', 10]], note: '“Batch finished normally. Fish dried evenly and final weight was recorded.”', noteBy: 'Ana Reyes', noteMeta: 'Bagasbas · Nov 11, 2026',
-    timeline: [['✓ Started', '8:00 AM · Biomass'], ['✓ Drying monitored', 'Readings recorded'], ['ϟ Power source', 'Biomass'], ['✓ Finished', '12:10 PM']] },
-  'B-1046': { readings: [['8:00', 20], ['9:00', 16], ['10:00', 12.5], ['11:00', 9.5], ['11:40', 8]], note: '“Batch finished normally. Fish dried evenly and final weight was recorded.”', noteBy: 'Pedro Lim', noteMeta: 'Calangcawan Sur · Nov 10, 2026',
-    timeline: [['✓ Started', '8:00 AM · Solar'], ['✓ Drying monitored', 'Readings recorded'], ['ϟ Power source', 'Solar'], ['✓ Finished', '11:40 AM']] },
-  'B-1045': { readings: [['8:00', 30], ['9:00', 25], ['10:00', 21], ['11:00', 16], ['12:05', 12]], note: '“Switched to biomass during the power interruption. Drying resumed normally. Fish dried evenly.”', noteBy: 'Juan Dela Cruz', noteMeta: 'Colasi · Nov 10, 12:10 PM',
-    timeline: [['✓ Started', '8:00 AM · Electric'], ['⚠ Power lost', '9:36 AM'], ['↻ Switched to biomass', '9:40 AM'], ['✓ Finished', '12:05 PM']] },
-  'B-1044': { readings: [['8:00', 22], ['9:00', 19], ['10:00', 16], ['10:15', 15]], note: '“Stopped early by the operator. Fish is not fully dried. Batch needs review.”', noteBy: 'Luz Garcia', noteMeta: 'Caringo · Nov 09, 2026',
-    timeline: [['✓ Started', '8:00 AM · Biomass'], ['✓ Drying monitored', 'Readings recorded'], ['ϟ Power source', 'Biomass'], ['■ Stopped', '10:15 AM']] }
-};
-
-/* The web portal has one admin account. It can't be deleted; only its name, username, phone and password can change. */
-const ADMIN = { name: 'Maria Santos', username: 'admin', phone: '09171234501', office: 'Provincial Agriculture Office, Camarines Norte' };
 
 /* Cooperative members — they sign in to the AGAP mobile app with their phone number */
 const MEMBERS = [
-  { name: 'Juan Dela Cruz',    phone: '09181234502', samahan: 'Colasi',          device: 'AGAP-001', active: true,  last: 'Today 7:20 AM' },
-  { name: 'Rosa Villanueva',   phone: '09191234503', samahan: 'Colasi',          device: 'AGAP-004', active: true,  last: 'Today 7:05 AM' },
-  { name: 'Ana Reyes',         phone: '09201234504', samahan: 'Bagasbas',        device: 'AGAP-002', active: true,  last: 'Today 9:15 AM' },
-  { name: 'Mark Ballesteros',  phone: '09271234505', samahan: 'Bagasbas',        device: 'AGAP-006', active: true,  last: 'Nov 10 4:12 PM' },
-  { name: 'Pedro Lim',         phone: '09281234506', samahan: 'Calangcawan Sur', device: 'AGAP-003', active: true,  last: 'Today 6:48 AM' },
-  { name: 'Jose Ramos',        phone: '09351234507', samahan: 'Calangcawan Sur', device: 'AGAP-011', active: false, last: 'Nov 8 2:40 PM' },
-  { name: 'Luz Garcia',        phone: '09451234508', samahan: 'Caringo',         device: 'AGAP-005', active: true,  last: 'Today 8:02 AM' },
-  { name: 'Carmen Obusan',     phone: '09561234509', samahan: 'Caringo',         device: 'AGAP-007', active: true,  last: 'Today 4:30 AM' }
+  { name: 'Juan Dela Cruz',     phone: '09181234502', samahan: 'Colasi',          device: 'AGAP-001', active: true,  last: 'Today 7:20 AM' },
+  { name: 'Rosa Villanueva',    phone: '09191234503', samahan: 'Colasi',          device: 'AGAP-004', active: true,  last: 'Today 7:05 AM' },
+  { name: 'Ramon Abad',         phone: '09171239910', samahan: 'Colasi',          device: 'AGAP-009', active: true,  last: 'Nov 22 3:10 PM' },
+  { name: 'Ana Reyes',          phone: '09201234504', samahan: 'Bagasbas',        device: 'AGAP-002', active: true,  last: 'Today 9:15 AM' },
+  { name: 'Mark Ballesteros',   phone: '09271234505', samahan: 'Bagasbas',        device: 'AGAP-006', active: true,  last: 'Nov 21 4:12 PM' },
+  { name: 'Liza Bautista',      phone: '09391234511', samahan: 'Bagasbas',        device: 'AGAP-010', active: true,  last: 'Nov 22 8:40 AM' },
+  { name: 'Pedro Lim',          phone: '09281234506', samahan: 'Calangcawan Sur', device: 'AGAP-003', active: true,  last: 'Today 6:48 AM' },
+  { name: 'Jose Ramos',         phone: '09351234507', samahan: 'Calangcawan Sur', device: 'AGAP-011', active: false, last: 'Nov 8 2:40 PM' },
+  { name: 'Teresa Dizon',       phone: '09471234512', samahan: 'Calangcawan Sur', device: 'AGAP-008', active: true,  last: 'Today 8:01 AM' },
+  { name: 'Luz Garcia',         phone: '09451234508', samahan: 'Caringo',         device: 'AGAP-005', active: true,  last: 'Today 8:32 AM' },
+  { name: 'Carmen Obusan',      phone: '09561234509', samahan: 'Caringo',         device: 'AGAP-007', active: true,  last: 'Today 4:20 AM' },
+  { name: 'Nestor Pajarillo',   phone: '09661234513', samahan: 'Pambuhan',        device: 'AGAP-013', active: true,  last: 'Today 9:12 AM' },
+  { name: 'Grace Bernal',       phone: '09771234514', samahan: 'Pambuhan',        device: 'AGAP-014', active: true,  last: 'Today 10:00 AM' },
+  { name: 'Ernesto Villafuerte',phone: '09981234515', samahan: 'Pambuhan',        device: 'AGAP-015', active: true,  last: 'Nov 20 5:55 PM' }
 ];
 
-const NOTIFICATIONS = [
-  { icon: '⚠', title: 'AGAP-003 has no signal', meta: 'Calangcawan Sur · Last seen 9:36 AM', device: 'AGAP-003' },
-  { icon: '↻', title: 'AGAP-007 batch running longer', meta: 'Caringo · 6 h 20 m elapsed', device: 'AGAP-007' }
+/* Who runs each device (used as the operator on batch records) */
+const OPERATOR_BY_DEVICE = MEMBERS.reduce((m, x) => { if (x.device) m[x.device] = x.name; return m; }, { 'AGAP-012': 'Luz Garcia', 'AGAP-016': 'Ramon Abad' });
+
+/* Original design rows (kept). B-1048 has since finished. */
+const FIXED_BATCHES = [
+  { id: 'B-1048', date: '2026-11-11', time: '7:22 AM', device: 'AGAP-001', fish: 'Galunggong', start: 30.0, final: 12.0, dur: '4 h 05 m', temp: 65, status: 'Completed' },
+  { id: 'B-1047', date: '2026-11-11', time: '8:00 AM', device: 'AGAP-002', fish: 'Tamban',     start: 25.0, final: 10.0, dur: '4 h 10 m', temp: 64, status: 'Completed' },
+  { id: 'B-1046', date: '2026-11-10', time: '8:00 AM', device: 'AGAP-003', fish: 'Dilis',      start: 20.0, final: 8.0,  dur: '3 h 40 m', temp: 62, status: 'Completed' },
+  { id: 'B-1045', date: '2026-11-10', time: '8:00 AM', device: 'AGAP-004', fish: 'Galunggong', start: 30.0, final: 12.0, dur: '4 h 05 m', temp: 65, status: 'Completed' },
+  { id: 'B-1044', date: '2026-11-09', time: '8:00 AM', device: 'AGAP-005', fish: 'Tamban',     start: 22.0, final: 15.0, dur: '2 h 15 m', temp: 61, status: 'Stopped' },
+  { id: 'B-1043', date: '2026-11-08', time: '7:40 AM', device: 'AGAP-001', fish: 'Galunggong', start: 30.0, final: 12.0, dur: '3 h 20 m', temp: 65, status: 'Completed' },
+  { id: 'B-1042', date: '2026-11-08', time: '8:10 AM', device: 'AGAP-002', fish: 'Tamban',     start: 25.0, final: 10.0, dur: '4 h 10 m', temp: 64, status: 'Completed' },
+  { id: 'B-1041', date: '2026-11-07', time: '8:00 AM', device: 'AGAP-003', fish: 'Dilis',      start: 20.0, final: 8.0,  dur: '3 h 40 m', temp: 62, status: 'Completed' },
+  { id: 'B-1040', date: '2026-11-07', time: '8:20 AM', device: 'AGAP-004', fish: 'Galunggong', start: 30.0, final: 12.0, dur: '4 h 05 m', temp: 65, status: 'Completed' },
+  { id: 'B-1039', date: '2026-11-06', time: '8:00 AM', device: 'AGAP-005', fish: 'Tamban',     start: 22.0, final: 15.0, dur: '2 h 15 m', temp: 61, status: 'Stopped' }
 ];
 
-const DASH_KPIS = [
-  { icon: '▣', label: 'Total devices', value: '12', sub: 'across 4 samahan', go: '#/devices' },
-  { icon: '✓', label: 'Devices ON', tone: 'green', value: '8', sub: 'Connected', go: '#/devices?status=on' },
-  { icon: '○', label: 'Devices OFF', tone: 'red', value: '4', sub: 'Disconnected', go: '#/devices?status=off' },
-  { icon: '↻', label: 'Batches running', tone: 'blue', value: '6', sub: 'right now', go: '#/batches?status=Running' },
-  { icon: '✓', label: 'Batches done', value: '48', sub: 'this month', go: '#/batches?status=Completed' }
-];
+const BATCHES = (function build() {
+  let seed = 11;
+  const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  const pick = a => a[Math.floor(rnd() * a.length)];
+  const fishOf = () => { const r = rnd(); return r < 0.5 ? 'Galunggong' : r < 0.82 ? 'Tamban' : 'Dilis'; };
+  const startKg = { Galunggong: [30, 28, 32, 26], Tamban: [25, 22, 24, 20], Dilis: [20, 18, 21, 16] };
+  const times = ['6:30 AM', '7:00 AM', '7:20 AM', '7:45 AM', '8:00 AM', '8:15 AM', '8:40 AM', '9:00 AM', '1:00 PM'];
+  // devices that can dry fish on a given day (Pambuhan joined Oct 12, AGAP-016 Nov 15–20, AGAP-011's operator was disabled Nov 8)
+  const devicesOn = d => DEVICES.filter(x => (x.samahan !== 'Pambuhan' || d >= '2026-10-12') && (x.id !== 'AGAP-016' || (d >= '2026-11-15' && d < '2026-11-21')) && (x.id !== 'AGAP-011' || d < '2026-11-08') && (d !== TODAY || x.on)).map(x => x.id);
+  const fixedDays = new Set(FIXED_BATCHES.map(b => b.date));
+  const days = [];
+  for (let d = new Date('2026-10-01T00:00:00'); ; d.setDate(d.getDate() + 1)) {
+    const iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    if (iso > TODAY) break; days.push(iso);
+  }
+  const gen = [];
+  days.forEach(d => {
+    if (fixedDays.has(d) && d !== '2026-11-06') return;          // Nov 7–11 keep only the design rows
+    let n = d < '2026-11-01' ? 1 + Math.floor(rnd() * 3) : d === '2026-11-06' ? 4 : d === TODAY ? 2 : 2 + Math.floor(rnd() * 3);
+    const devs = devicesOn(d).slice();
+    for (let i = 0; i < n && devs.length; i++) {
+      const device = devs.splice(Math.floor(rnd() * devs.length), 1)[0];
+      if (d === TODAY && DEVICES.find(x => x.id === device).run) { i--; continue; }
+      const fish = fishOf(), start = pick(startKg[fish]);
+      const stopped = rnd() < 0.06;
+      const mins = stopped ? 120 + Math.floor(rnd() * 40) : 205 + Math.floor(rnd() * 60);
+      gen.push({ date: d, time: d === TODAY ? pick(['4:30 AM', '5:00 AM']) : pick(times), device, fish, start,
+        final: +(start * (stopped ? 0.66 : 0.37 + rnd() * 0.08)).toFixed(1),
+        dur: Math.floor(mins / 60) + ' h ' + String(mins % 60).padStart(2, '0') + ' m', temp: 58 + Math.floor(rnd() * 8),
+        status: stopped ? 'Stopped' : 'Completed' });
+    }
+  });
+  // running batches = what the devices are drying right now
+  DEVICES.filter(x => x.run).forEach(x => gen.push({ date: TODAY, time: x.run.started, device: x.id, fish: x.run.fish, start: x.run.start, final: null, dur: x.run.elapsed, temp: x.run.temp, status: 'Running', live: x.run }));
+  // number everything in date order around the fixed IDs (B-1039 … B-1048)
+  const tkey = b => { const m = /(\d+):(\d+) (AM|PM)/.exec(b.time); let h = +m[1] % 12 + (m[3] === 'PM' ? 12 : 0); return b.date + String(h).padStart(2, '0') + m[2]; };
+  const before = gen.filter(b => b.date <= '2026-11-06').sort((a, b) => tkey(a) < tkey(b) ? -1 : 1);
+  const after = gen.filter(b => b.date > '2026-11-11').sort((a, b) => tkey(a) < tkey(b) ? -1 : 1);
+  before.forEach((b, i) => { b.id = 'B-' + String(1039 - before.length + i).padStart(4, '0'); });
+  after.forEach((b, i) => { b.id = 'B-' + (1049 + i); });
+  const all = before.concat(FIXED_BATCHES.map(b => Object.assign({}, b)), after);
+  all.forEach(b => { const dev = DEVICES.find(x => x.id === b.device); b.samahan = dev.samahan; b.power = dev.power; b.by = OPERATOR_BY_DEVICE[b.device]; });
+  all.sort((a, b) => tkey(a) < tkey(b) ? 1 : tkey(a) > tkey(b) ? -1 : (a.id < b.id ? 1 : -1));
+  DEVICES.forEach(x => { if (x.run) x.run.id = all.find(b => b.device === x.id && b.status === 'Running').id; });
+  return all;
+})();
 
-const WEEKLY_BATCHES = [['W1', 'Nov 1–7', 9], ['W2', 'Nov 8–14', 14], ['W3', 'Nov 15–21', 11], ['W4', 'Nov 22–30', 14]];
-
-/* Report previews (from the Reports / * preview frames) */
-const REPORTS = {
-  monthly: { title: 'Monthly drying report', range: 'November 1–11, 2026', total: '56', totalSub: '48 done · 6 running · 2 stopped', kg: '576 kg',
-    overTitle: 'Week of Nov 1–11', over: [['1', 4], ['2', 7], ['3', 5], ['4', 8], ['5', 4], ['6', 6], ['7', 5], ['8', 7], ['9', 4], ['10', 3], ['11', 3]],
-    assoc: [['Colasi', 16, '192 kg', '4 h 05 m'], ['Bagasbas', 14, '168 kg', '3 h 55 m'], ['Calangcawan Sur + Caringo', 26, '216 kg', '4 h 00 m']], scale: 1 },
-  weekly: { title: 'Weekly drying report', range: 'November 2–8, 2026', total: '18', totalSub: '16 completed · 2 stopped', kg: '192 kg',
-    overTitle: 'November 2–8, 2026', over: [['2', 7], ['3', 5], ['4', 8], ['5', 4], ['6', 6], ['7', 5], ['8', 7]],
-    assoc: [['Colasi', 6, '72 kg', '4 h 05 m'], ['Bagasbas', 5, '60 kg', '3 h 55 m'], ['Calangcawan Sur + Caringo', 7, '60 kg', '4 h 00 m']], scale: 18 / 56 },
-  yearly: { title: 'Yearly drying report', range: 'January 1–November 11, 2026', total: '536', totalSub: '516 done · 6 running · 14 stopped', kg: '6,192 kg',
-    overTitle: 'January–November 2026', over: [['J', 44], ['F', 41], ['M', 50], ['A', 46], ['M', 52], ['J', 47], ['J', 49], ['A', 51], ['S', 48], ['O', 52], ['N', 56]],
-    assoc: [['Colasi', 160, '1,920 kg', '4 h 05 m'], ['Bagasbas', 140, '1,680 kg', '3 h 55 m'], ['Calangcawan Sur + Caringo', 236, '2,592 kg', '4 h 00 m']], scale: 536 / 56 },
-  history: { title: 'Batch history report', range: 'November 1–11, 2026', total: '56', totalSub: '48 done · 6 running · 2 stopped', kg: '576 kg',
-    overTitle: 'Week of Nov 1–11', over: [['1', 4], ['2', 7], ['3', 5], ['4', 8], ['5', 4], ['6', 6], ['7', 5], ['8', 7], ['9', 4], ['10', 3], ['11', 3]],
-    assoc: [['Colasi', 16, '192 kg', '4 h 05 m'], ['Bagasbas', 14, '168 kg', '3 h 55 m'], ['Calangcawan Sur + Caringo', 26, '216 kg', '4 h 00 m']], scale: 1 }
+/* Batch detail extras for the original design batches */
+const BATCH_DETAILS = {
+  'B-1045': { readings: [['8:00', 30], ['9:00', 25], ['10:00', 21], ['11:00', 16], ['12:05', 12]], note: '“Switched to biomass during the power interruption. Drying resumed normally. Fish dried evenly.”',
+    timeline: [['✓ Started', '8:00 AM · Electric'], ['⚠ Power lost', '9:36 AM'], ['↻ Switched to biomass', '9:40 AM'], ['✓ Finished', '12:05 PM']] },
+  'B-1044': { note: '“Stopped early by the operator. Fish is not fully dried. Batch needs review.”' }
 };
 
+const ADMIN = { name: 'Maria Santos', username: 'admin', phone: '09171234501', office: 'Provincial Agriculture Office, Camarines Norte' };
+
 const RECENT_REPORTS = [
-  { name: 'October 2026 · Monthly', meta: 'Generated Nov 1 · Maria Santos', type: 'monthly' },
-  { name: 'Nov 2–8, 2026 · Weekly', meta: 'Generated Nov 9 · Ana Reyes', type: 'weekly' }
+  { name: 'October 2026 · Monthly', meta: 'Generated Nov 1 · Maria Santos', type: 'monthly', range: 'oct', fmt: 'pdf' },
+  { name: 'Nov 9–15, 2026 · Weekly', meta: 'Generated Nov 16 · Maria Santos', type: 'weekly', range: 'w2', fmt: 'csv' }
 ];
