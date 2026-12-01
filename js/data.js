@@ -22,9 +22,9 @@ const POWER_ICON = { Electric: 'ϟ', Biomass: '♨', Solar: '☀' };
    Colours follow the validated categorical order and stay with the fish, never its rank. */
 const FISH_PALETTE = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'];
 const FISH_TYPES = [
-  { name: 'Galunggong', english: 'Round scad', active: true },
-  { name: 'Tamban',     english: 'Sardine',    active: true },
-  { name: 'Dilis',      english: 'Anchovy',    active: true }
+  { name: 'Galunggong', english: 'Round scad', active: true, color: '#2a78d6' },
+  { name: 'Tamban',     english: 'Sardine',    active: true, color: '#eb6834' },
+  { name: 'Dilis',      english: 'Anchovy',    active: true, color: '#1baf7a' }
 ];
 
 /* run = the batch drying right now on that device (today) */
@@ -62,11 +62,13 @@ const MEMBERS = [
   { name: 'Carmen Obusan',      phone: '09561234509', samahan: 'Caringo',         device: 'AGAP-007', active: true,  last: 'Today 4:20 AM' },
   { name: 'Nestor Pajarillo',   phone: '09661234513', samahan: 'Pambuhan',        device: 'AGAP-013', active: true,  last: 'Today 9:12 AM' },
   { name: 'Grace Bernal',       phone: '09771234514', samahan: 'Pambuhan',        device: 'AGAP-014', active: true,  last: 'Today 10:00 AM' },
-  { name: 'Ernesto Villafuerte',phone: '09981234515', samahan: 'Pambuhan',        device: 'AGAP-015', active: true,  last: 'Nov 20 5:55 PM' }
+  { name: 'Ernesto Villafuerte',phone: '09981234515', samahan: 'Pambuhan',        device: 'AGAP-015', active: true,  last: 'Nov 20 5:55 PM' },
+  { name: 'Danilo Ebreo',       phone: '09081234516', samahan: 'Caringo',         device: 'AGAP-012', active: true,  last: 'Nov 22 6:15 AM' },
+  { name: 'Josefina Rico',      phone: '09151234517', samahan: 'Colasi',          device: 'AGAP-016', active: true,  last: 'Nov 20 4:40 PM' }
 ];
 
 /* Who runs each device (used as the operator on batch records) */
-const OPERATOR_BY_DEVICE = MEMBERS.reduce((m, x) => { if (x.device) m[x.device] = x.name; return m; }, { 'AGAP-012': 'Luz Garcia', 'AGAP-016': 'Ramon Abad' });
+const OPERATOR_BY_DEVICE = MEMBERS.reduce((m, x) => { if (x.device) m[x.device] = x.name; return m; }, {});
 
 /* Original design rows (kept). B-1048 has since finished. */
 const FIXED_BATCHES = [
@@ -140,5 +142,5 @@ const ADMIN = { name: 'Maria Santos', username: 'admin', phone: '09171234501', o
 
 const RECENT_REPORTS = [
   { name: 'October 2026 · Monthly', meta: 'Generated Nov 1 · Maria Santos', type: 'monthly', range: 'oct', fmt: 'pdf' },
-  { name: 'Nov 9–15, 2026 · Weekly', meta: 'Generated Nov 16 · Maria Santos', type: 'weekly', range: 'w2', fmt: 'csv' }
+  { name: 'Nov 9–15, 2026 · Weekly', meta: 'Generated Nov 16 · Maria Santos', type: 'weekly', range: 'wk2', fmt: 'csv' }
 ];

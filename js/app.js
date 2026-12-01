@@ -12,6 +12,29 @@
   const fmtNice = d => { const [y, m, day] = d.split('-'); return MONTHS[+m - 1] + ' ' + day + ', ' + y; };      // Nov 11, 2026
   const kg = n => (n == null ? '—' : Number(n).toFixed(1));
   const fmtInt = n => Math.round(n).toLocaleString('en-US');
+  const isoOf = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const monthKey = iso => ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'][+iso.slice(5, 7) - 1];
+  /* Monday–Sunday weeks, newest first (wk0 = this week); shared by the Dashboard chart and weekly reports */
+  const WEEKS = (() => {
+    const t = new Date(TODAY + 'T00:00:00'), mon = new Date(t); mon.setDate(t.getDate() - (t.getDay() + 6) % 7);
+    const out = [];
+    for (let i = 0; i < 5; i++) {
+      const a = new Date(mon); a.setDate(mon.getDate() - 7 * i); const b = new Date(a); b.setDate(a.getDate() + 6);
+      const short = MONTHS[a.getMonth()] + ' ' + a.getDate() + '–' + (a.getMonth() === b.getMonth() ? '' : MONTHS[b.getMonth()] + ' ') + b.getDate();
+      out.push({ key: 'wk' + i, from: isoOf(a), to: isoOf(b), short, label: short.replace('–', ' – ') + ', ' + b.getFullYear() });
+    }
+    return out;
+  })();
+  const FIRST_RECORD = BATCHES.reduce((m, b) => b.date < m ? b.date : m, TODAY);
+  /* spreadsheet apps run cells that start with = + - @ as formulas; prefix them so they stay text */
+  const csvSafe = v => (typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? "'" + v : v);
+  /* tooltips may only use <b> and <br>; everything else is shown as plain text */
+  const safeTip = raw => esc(raw).replace(/&lt;(\/?)b&gt;/g, '<$1b>').replace(/&lt;br&gt;/g, '<br>');
+  const genPw = () => { const c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; const a = new Uint32Array(12); (window.crypto || window.msCrypto).getRandomValues(a); return Array.from(a, x => c[x % c.length]).join(''); };
+  const local = {
+    get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } }
+  };
   const durMin = s => { const m = /(\d+) h (\d+) m/.exec(s || ''); return m ? (+m[1]) * 60 + (+m[2]) : 0; };
   const normPhone = v => { let d = String(v || '').replace(/[^\d+]/g, ''); if (d.startsWith('+63')) d = '0' + d.slice(3); else if (d.startsWith('63') && d.length === 12) d = '0' + d.slice(2); return d; };
   const validPhone = v => /^09\d{9}$/.test(v);
@@ -24,7 +47,7 @@
   };
 
   function download(filename, rows) {
-    const csv = rows.map(r => r.map(c => { const s = String(c == null ? '' : c); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\r\n');
+    const csv = rows.map(r => r.map(c => { const s = String(c == null ? '' : csvSafe(c)); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\r\n');
     saveBlob(filename, new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
   }
 
@@ -48,7 +71,9 @@
     admin: store.get('agap.admin') || Object.assign({}, ADMIN),
     members: store.get('agap.members') || MEMBERS.map(a => Object.assign({}, a)),
     password: store.get('agap.password') || DEMO_PASSWORD,
-    login: { attempts: 0, lockedUntil: 0, error: '', loading: false, showPw: false, id: ADMIN.username, pw: DEMO_PASSWORD },
+    login: { attempts: 0, lockedUntil: local.get('agap.lock') || 0, error: '', notice: '', loading: false, showPw: false, id: ADMIN.username, pw: '' },
+    reset: null,
+    lastReport: store.get('agap.lastReport'),
     notifRead: false,
     pop: null,            // 'notif' | 'menu' | null
     overlay: null,        // { type, ... }
@@ -56,12 +81,14 @@
     bh: { q: '', range: 'all', samahan: 'all', device: 'all', operator: 'all', fish: 'all', power: 'all', status: 'all', sort: 'id', dir: -1, page: 1 },
     rep: { type: 'monthly', range: 'nov', from: '2026-11-01', to: TODAY, samahan: 'all', device: 'all', operator: 'all', fish: 'all', power: 'all', fmt: 'pdf', generating: false, progress: 0, showAll: false },
     mon: { q: '', samahan: 'all', fish: 'all', loading: false },
-    fishTypes: store.get('agap.fish') || FISH_TYPES.map(f => Object.assign({}, f)),
+    fishTypes: (store.get('agap.fish') || FISH_TYPES.map(f => Object.assign({}, f))).map((f, i) => Object.assign({ color: FISH_PALETTE[i % FISH_PALETTE.length] }, f)),
     fishRen: store.get('agap.fishRen') || {},
     acc: { q: '', samahan: 'all', status: 'all' },
     fish: { metric: 'batches', samahan: 'all', table: false }
   };
   Object.keys(S.fishRen).forEach(old => { BATCHES.forEach(b => { if (b.fish === old) b.fish = S.fishRen[old]; }); DEVICES.forEach(d => { if (d.run && d.run.fish === old) d.run.fish = S.fishRen[old]; }); });
+  if (S.password === DEMO_PASSWORD) S.login.pw = DEMO_PASSWORD;
+  if (S.login.lockedUntil > Date.now()) { S.login.error = 'Too many attempts. Try again in 1 minute.'; setTimeout(() => { S.login.error = ''; if (!S.session) render(); }, S.login.lockedUntil - Date.now() + 100); }
   const saveMembers = () => store.set('agap.members', S.members);
   const saveAdmin = () => store.set('agap.admin', S.admin);
 
@@ -75,22 +102,27 @@
   }
   const go = h => { if (location.hash === h) render(); else location.hash = h; };
 
-  const PUBLIC = ['login', 'forgot', 'reset-sent', 'expired'];
+  const PUBLIC = ['login', 'forgot', 'reset', 'reset-sent', 'expired'];
 
+  let lastRoute = null;
   function render() {
     const { parts, query } = parseHash();
+    const routeKey = parts.join('/') + '?' + (query.tab || '');
     const page = parts[0] || 'dashboard';
     hideTip();
     if (!S.session && !PUBLIC.includes(page)) { location.replace('#/login'); return; }
     if (S.session && PUBLIC.includes(page)) { location.replace('#/dashboard'); return; }
     const app = $('#app');
-    if (PUBLIC.includes(page)) { app.innerHTML = renderAuth(page); document.title = 'Sign in · AGAP Web'; focusFirst(); return; }
+    if (PUBLIC.includes(page)) { app.innerHTML = renderAuth(page); document.title = 'Sign in · AGAP Web'; focusFirst(); lastRoute = routeKey; return; }
 
     // apply query shortcuts (from dashboard tiles / notifications / device drawer)
     if (page === 'batches') { location.replace('#/reports'); return; }
     if (page === 'devices' && query.status) { S.dev.status = query.status; S.dev.page = 1; }
-    if (page === 'reports' && query.device) { Object.assign(S.bh, { device: query.device, page: 1 }); }
-    if (page === 'reports' && query.status) { Object.assign(S.bh, { status: query.status, page: 1 }); }
+    if (page === 'reports' && !parts[1] && !query.tab) {
+      const linked = query.device || query.status || query.range;
+      if (linked) { Object.assign(S.bh, { q: '', range: query.range || 'all', samahan: 'all', device: query.device || 'all', operator: 'all', fish: 'all', power: 'all', status: query.status || 'all', page: 1 }); S.bh.fromLink = true; }
+      else if (S.bh.fromLink && lastRoute && !lastRoute.startsWith('reports')) { Object.assign(S.bh, { range: 'all', device: 'all', status: 'all', page: 1 }); S.bh.fromLink = false; }
+    }
     if (page === 'devices' && query.open) S.overlay = { type: 'device', id: query.open };
     if (page === 'accounts') { location.replace('#/members'); return; }
 
@@ -100,16 +132,19 @@
       case 'devices': title = 'Devices'; nav = 'devices'; body = pageDevices(); break;
       case 'monitoring': title = 'Batch Monitoring'; nav = 'monitoring'; body = pageMonitoring(); break;
       case 'batch': { const bb = BATCHES.find(x => x.id === parts[1]); title = 'Batch Details'; nav = bb && bb.status === 'Running' ? 'monitoring' : 'reports'; body = pageBatch(parts[1]); break; }
-      case 'reports': title = 'Reports'; nav = 'reports'; body = parts[1] === 'preview' ? pageReportPreview() : pageReports(query.tab); break;
+      case 'reports': title = 'Reports'; nav = 'reports';
+        if (parts[1] === 'preview' && !S.lastReport) { location.replace('#/reports?tab=generate'); toast('Generate a report first to see its preview.'); return; }
+        body = parts[1] === 'preview' ? pageReportPreview() : pageReports(query.tab); break;
       case 'fish': title = 'Fish types'; nav = 'fish'; body = pageFish(); break;
       case 'members': title = 'Members'; nav = 'members'; body = pageMembers(); break;
       case 'profile': title = 'My profile'; nav = ''; body = pageProfile(); break;
-      default: body = pageDashboard();
+      default: title = 'Page not found'; nav = ''; body = `<div class="card empty" style="margin-top:24px"><b>Page not found</b>The address “${esc(location.hash)}” doesn’t match any page.<br><br><a class="btn btn-primary" href="#/dashboard">Go to Dashboard</a></div>`;
     }
     document.title = title + ' · AGAP Web';
     app.innerHTML = shell(title, nav, body);
     renderOverlay();
-    window.scrollTo(0, 0);
+    if (routeKey !== lastRoute) window.scrollTo(0, 0);
+    lastRoute = routeKey;
   }
 
   function focusFirst() { const el = $('#app input:not([type=hidden])'); if (el && window.innerWidth > 900) el.focus(); }
@@ -119,7 +154,9 @@
 
   function navLinks(active) {
     const items = [['dashboard', '#/dashboard', 'Dashboard', 'dashboard'], ['devices', '#/devices', 'Devices', 'devices'], ['monitoring', '#/monitoring', 'Batch Monitoring', 'pulse'], ['reports', '#/reports', 'Reports', 'reports'], ['fish', '#/fish', 'Fish types', 'fishNav'], ['members', '#/members', 'Members', 'users']];
-    return items.map(([k, h, l, ic]) => `<a href="${h}" class="${active === k ? 'active' : ''}" ${active === k ? 'aria-current="page"' : ''}>${ICONS[ic]}<span>${l}</span></a>`).join('');
+    const link = ([k, h, l, ic]) => `<a href="${h}" class="${active === k ? 'active' : ''}" ${active === k ? 'aria-current="page"' : ''}>${ICONS[ic]}<span>${l}</span></a>`;
+    const groups = [['Monitoring', items.slice(0, 3)], ['Records', items.slice(3, 5)], ['Administration', items.slice(5)]];
+    return groups.map(([g, list]) => `<div class="nav-group"><span class="nav-label">${g}</span>${list.map(link).join('')}</div>`).join('');
   }
 
   function shell(title, nav, body) {
@@ -138,7 +175,7 @@
       <div class="title">${esc(title)}</div>
       <div class="mob-logo">${logo(28).replace('<span class="web">WEB</span>', '')}</div>
       <button class="bell" data-action="pop" data-pop="notif" aria-label="Notifications" aria-expanded="${S.pop === 'notif'}">${ICONS.bell}${S.notifRead ? '' : '<span class="dot"></span>'}</button>
-      <button class="user-btn" data-action="pop" data-pop="menu" aria-label="User menu" aria-expanded="${S.pop === 'menu'}">${ICONS.user}<span class="who"><b>${esc(u.name)}</b><small>Admin</small></span>${ICONS.chevron}</button>
+      <button class="user-btn" data-action="pop" data-pop="menu" aria-label="User menu" aria-expanded="${S.pop === 'menu'}"><span class="avatar" aria-hidden="true">${esc(u.name.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase())}</span><span class="who"><b>${esc(u.name)}</b><small>Admin</small></span>${ICONS.chevron}</button>
       ${S.pop === 'notif' ? popNotif() : ''}${S.pop === 'menu' ? popMenu() : ''}
     </header>
     <main class="page" id="main">${body}</main>
@@ -171,13 +208,13 @@
       <form data-submit="login" novalidate>
         <div class="field"><label for="lg-id">Username or phone number</label><input class="input" id="lg-id" name="id" type="text" autocomplete="username" value="${esc(L.id)}" placeholder="e.g. admin or 0917 123 4567" required></div>
         <div class="field"><label for="lg-pw">Password</label><div class="pw-wrap"><input class="input ${L.error ? 'invalid' : ''}" id="lg-pw" name="pw" type="${L.showPw ? 'text' : 'password'}" autocomplete="current-password" value="${esc(L.pw)}" required><button type="button" class="pw-toggle" data-action="togglepw" aria-label="${L.showPw ? 'Hide' : 'Show'} password" aria-pressed="${L.showPw}">${L.showPw ? ICONS.eyeOff : ICONS.eye}</button></div></div>
-        ${L.error ? `<p class="auth-alert" role="alert">! ${esc(L.error)}</p>` : ''}
+        ${L.error ? `<p class="auth-alert" role="alert">! ${esc(L.error)}</p>` : ''}${L.notice && !L.error ? `<p class="auth-ok" role="status">✓ ${esc(L.notice)}</p>` : ''}
         <div class="auth-btns">
           <button class="btn btn-primary btn-block" type="submit" ${L.loading || locked ? 'disabled' : ''}>${L.loading ? '<span class="spinner"></span> Signing in…' : '→&nbsp; Sign in'}</button>
           <a class="btn btn-outline btn-block" href="#/forgot">Forgot password</a>
         </div>
       </form>
-      <div class="demo-note">Demo admin — <b>Username:</b> ${esc(S.admin.username)} (or ${fmtPhone(S.admin.phone)}) · <b>Password:</b> ${esc(DEMO_PASSWORD)}</div>`;
+      <div class="demo-note">Demo admin — <b>Username:</b> ${esc(S.admin.username)} (or ${fmtPhone(S.admin.phone)}) · <b>Password:</b> ${S.password === DEMO_PASSWORD ? esc(DEMO_PASSWORD) : 'the one you set in My profile'}</div>`;
     } else if (page === 'forgot') {
       card = `<h1>Forgot password</h1><p class="lede">Enter your admin username or registered phone number. We’ll send a reset code by SMS.</p>
       <form data-submit="forgot" novalidate>
@@ -188,9 +225,20 @@
           <a class="btn btn-outline btn-block" href="#/login">←&nbsp; Back to sign in</a>
         </div>
       </form>`;
-    } else if (page === 'reset-sent') {
-      card = `<h1>✓ Check your messages</h1><p class="lede" style="margin-bottom:40px">If the details match the admin account, a reset code was sent by SMS to the registered phone number.</p>
-      <div class="auth-btns"><a class="btn btn-primary btn-block" href="#/login">←&nbsp; Back to sign in</a></div>`;
+    } else if (page === 'reset' || page === 'reset-sent') {
+      if (!S.reset) { setTimeout(() => location.replace('#/forgot')); return ''; }
+      card = `<h1>Set a new password</h1><p class="lede">If the details match the admin account, a 6-digit code was sent by SMS to the registered phone number. Enter it below with your new password.</p>
+      <form data-submit="reset" novalidate>
+        <div class="field"><label for="rs-code">6-digit code</label><input class="input" id="rs-code" name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="e.g. 123456" required></div>
+        <div class="field"><label for="rs-new">New password</label><input class="input" id="rs-new" name="nw" type="password" autocomplete="new-password" placeholder="At least 12 characters" required></div>
+        <div class="field"><label for="rs-conf">Confirm new password</label><input class="input" id="rs-conf" name="conf" type="password" autocomplete="new-password" placeholder="Re-enter the new password" required></div>
+        <p class="auth-alert" id="rs-err" role="alert" hidden></p>
+        <div class="auth-btns">
+          <button class="btn btn-primary btn-block" type="submit">✓&nbsp; Save new password</button>
+          <a class="btn btn-outline btn-block" href="#/login">←&nbsp; Back to sign in</a>
+        </div>
+      </form>
+      <div class="demo-note">Demo: the SMS code is <b>${S.reset.code}</b>.</div>`;
     } else {
       card = `<h1>Session expired</h1><p class="lede" style="margin-bottom:40px">For your security, your session has ended. Sign in again to continue monitoring.</p>
       <div class="auth-btns"><a class="btn btn-primary btn-block" href="#/login">←&nbsp; Back to sign in</a></div>`;
@@ -203,7 +251,8 @@
   function doLogin(form) {
     const L = S.login;
     L.id = form.id.value.trim(); L.pw = form.pw.value;
-    if (L.lockedUntil > Date.now()) return;
+    if (L.lockedUntil > Date.now()) { L.error = 'Too many attempts. Try again in 1 minute.'; render(); return; }
+    L.notice = '';
     if (!L.id || !L.pw) { L.error = 'Enter your username or phone number and password.'; render(); return; }
     L.loading = true; L.error = ''; render();
     setTimeout(() => {
@@ -214,13 +263,13 @@
       if (!isAdminId || L.pw !== S.password) {
         L.attempts++;
         if (L.attempts >= 5) {
-          L.lockedUntil = Date.now() + 60000; L.attempts = 0; L.error = 'Too many attempts. Try again in 1 minute.';
+          L.lockedUntil = Date.now() + 60000; local.set('agap.lock', L.lockedUntil); L.attempts = 0; L.error = 'Too many attempts. Try again in 1 minute.';
           setTimeout(() => { if (S.login.lockedUntil <= Date.now()) { S.login.error = ''; if (!S.session) render(); } }, 60100);
         } else L.error = isAdminId ? 'Wrong password. Please try again.' : 'We couldn’t find an admin account with that username or phone number.';
         render(); return;
       }
       L.attempts = 0; L.showPw = false; const t = $('#toast'); if (t) t.hidden = true;
-      S.session = { user: S.admin.username, at: Date.now() };
+      S.session = { user: S.admin.username, at: Date.now(), last: Date.now() };
       store.set('agap.session', S.session);
       S.notifRead = false;
       go('#/dashboard');
@@ -230,7 +279,7 @@
   /* ---------------- shared data helpers ---------------- */
   const inRange = (b, r) => b.date >= r[1] && b.date <= r[2];
   const monthOf = d => d.slice(0, 7);
-  const fishColor = name => { const i = S.fishTypes.findIndex(f => f.name === name); return i >= 0 ? FISH_PALETTE[i % FISH_PALETTE.length] : '#8a94a6'; };
+  const fishColor = name => { const f = S.fishTypes.find(x => x.name === name); return f ? f.color : '#8a94a6'; };
   const runningBatches = () => BATCHES.filter(b => b.status === 'Running');
   const devState = d => !d.on ? 'off' : d.run ? 'running' : 'idle';
   const DEV_STATES = { running: ['Running a batch', '#0b5ed7'], idle: ['ON · idle', '#1f9d55'], off: ['OFF', '#d03b3b'] };
@@ -244,7 +293,7 @@
     const arcs = shown.map(s => {
       const len = s.value / total * C, mid = (acc + len / 2) / C * 2 * Math.PI - Math.PI / 2, pct = Math.round(s.value / total * 100);
       if (pct >= 6) labels += `<text x="${(110 + r * Math.cos(mid)).toFixed(1)}" y="${(110 + r * Math.sin(mid) + 4.5).toFixed(1)}" text-anchor="middle" font-size="13" font-weight="700" fill="#fff" pointer-events="none">${pct}%</text>`;
-      const out = `<circle cx="110" cy="110" r="${r}" fill="none" stroke="${s.color}" stroke-width="38" stroke-dasharray="${Math.max(0, len - gap).toFixed(2)} ${(C - Math.max(0, len - gap)).toFixed(2)}" stroke-dashoffset="${(-acc).toFixed(2)}" transform="rotate(-90 110 110)" class="donut-seg" data-tip="${s.tip || `<b>${esc(s.label)}</b> · ${pct}%`}"/>`;
+      const out = `<circle cx="110" cy="110" r="${r}" fill="none" stroke="${s.color}" stroke-width="38" stroke-dasharray="${Math.max(0, len - gap).toFixed(2)} ${(C - Math.max(0, len - gap)).toFixed(2)}" stroke-dashoffset="${(-acc).toFixed(2)}" transform="rotate(-90 110 110)" class="donut-seg" tabindex="0" data-tip="${s.tip || `<b>${esc(s.label)}</b> · ${pct}%`}"/>`;
       acc += len; return out;
     }).join('');
     return `<svg class="donut" viewBox="0 0 220 220" role="img" aria-label="${esc(aria)}: ${shown.map(s => s.label + ' ' + Math.round(s.value / total * 100) + '%').join(', ')}">
@@ -255,18 +304,17 @@
 
   /* ---------------- dashboard ---------------- */
   function weeklyChart() {
-    const weeks = [['W1', 'Nov 1–7', '2026-11-01', '2026-11-07'], ['W2', 'Nov 8–14', '2026-11-08', '2026-11-14'], ['W3', 'Nov 15–21', '2026-11-15', '2026-11-21'], ['W4', 'Nov 22–30', '2026-11-22', '2026-11-30']]
-      .map(w => w.concat([BATCHES.filter(b => b.date >= w[2] && b.date <= w[3]).length]));
+    const weeks = WEEKS.slice().reverse().map((w, i) => ['W' + (i + 1), w.short, w.from, w.to, BATCHES.filter(b => b.date >= w.from && b.date <= w.to).length]);
     const Wd = 410, L = 34, R = 400, T = 26, B = 160;
     const max = Math.max(5, Math.ceil(Math.max(...weeks.map(w => w[4])) / 5) * 5);
     const y = v => B - v / max * (B - T);
     const ticks = []; for (let v = 0; v <= max; v += max > 20 ? 10 : 5) ticks.push(v);
     const slot = (R - L) / weeks.length, bw = 44, total = weeks.reduce((a, w) => a + w[4], 0);
-    return { total, avg: total / weeks.length, svg: `<svg class="chart-svg" viewBox="0 0 ${Wd} 210" role="img" aria-label="Batches per week, November 2026: ${weeks.map(w => w[1] + ' ' + w[4]).join(', ')}">
+    return { total, avg: total / weeks.length, svg: `<svg class="chart-svg" viewBox="0 0 ${Wd} 210" role="img" aria-label="Batches per week, Monday to Sunday: ${weeks.map(w => w[1] + ' ' + w[4]).join(', ')}">
       ${ticks.map(t => `<line x1="${L}" x2="${R}" y1="${y(t)}" y2="${y(t)}" stroke="${t ? '#e3ecf8' : '#cddef4'}"/><text x="${L - 8}" y="${y(t) + 4}" text-anchor="end" font-size="12" fill="#4a5b7a">${t}</text>`).join('')}
       ${weeks.map((w, i) => { const cx = L + slot * i + slot / 2, cur = TODAY >= w[2] && TODAY <= w[3];
         return `<rect x="${cx - bw / 2}" y="${y(w[4])}" width="${bw}" height="${B - y(w[4])}" rx="4" fill="${cur ? '#0b5ed7' : '#b9d3f5'}"/>
-        <rect x="${cx - slot / 2 + 2}" y="${T - 10}" width="${slot - 4}" height="${B - T + 54}" fill="transparent" data-tip="<b>${w[0]} · ${w[1]}</b><br>${w[4]} batches${cur ? ' · this week so far' : ''}"/>
+        <rect x="${cx - slot / 2 + 2}" y="${T - 10}" width="${slot - 4}" height="${B - T + 54}" fill="transparent" tabindex="0" data-tip="<b>${w[0]} · ${w[1]}</b><br>${w[4]} batches${cur ? ' · this week so far' : ''}"/>
         <text x="${cx}" y="${y(w[4]) - 7}" text-anchor="middle" font-size="14" font-weight="700" fill="#0a2a66">${w[4]}</text>
         <text x="${cx}" y="${B + 20}" text-anchor="middle" font-size="13" font-weight="700" fill="#0f1f3d">${w[0]}</text>
         <text x="${cx}" y="${B + 38}" text-anchor="middle" font-size="12" fill="#4a5b7a">${w[1]}</text>`; }).join('')}
@@ -276,7 +324,7 @@
     const counts = { running: 0, idle: 0, off: 0 }; DEVICES.forEach(d => counts[devState(d)]++);
     const n = DEVICES.length, on = counts.running + counts.idle;
     const segs = Object.keys(DEV_STATES).map(k => ({ label: DEV_STATES[k][0], value: counts[k], color: DEV_STATES[k][1], tip: `<b>${DEV_STATES[k][0]}</b><br>${counts[k]} of ${n} devices · ${Math.round(counts[k] / n * 100)}%` }));
-    return `<section class="card"><div class="card-head"><div><h2>Device status</h2><p class="sub">${Math.round(on / n * 100)}% of devices are ON · live</p></div><a class="btn btn-outline" href="#/devices" style="width:200px">→&nbsp; View devices</a></div>
+    return `<section class="card"><div class="card-head"><div><h2>Device status</h2><p class="sub">${Math.round(on / n * 100)}% of devices are ON · live</p></div><a class="btn btn-outline" href="#/devices">→&nbsp; View devices</a></div>
       <div class="dev-status">${donutChart(segs, Math.round(on / n * 100) + '%', 'devices ON', 'Device status')}
         <ul class="legend-list">${Object.keys(DEV_STATES).map(k => `<li><a href="#/devices?status=${k}"><span class="dot" style="background:${DEV_STATES[k][1]}"></span><span class="nm">${DEV_STATES[k][0]}</span><span class="pc">${Math.round(counts[k] / n * 100)}%</span></a></li>`).join('')}</ul></div>
       <p class="legend-note"><span><i class="dot" style="background:#1f9d55"></i>ON = connected</span><span><i class="dot" style="background:#d03b3b"></i>OFF = no signal</span><span><i class="dot" style="background:#0b5ed7"></i>Running = ON and drying a batch now</span></p></section>`;
@@ -288,20 +336,20 @@
     const wk = weeklyChart();
     const kpis = [
       { icon: '↻', label: 'Batches running', value: runningBatches().length, sub: 'right now', go: '#/monitoring', tone: 'blue' },
-      { icon: '✓', label: 'Batches done', value: done.length, sub: 'this month', go: '#/reports' },
+      { icon: '✓', label: 'Batches done', value: done.length, sub: 'this month', go: '#/reports?status=Completed&range=' + monthKey(TODAY) },
       { icon: '⚖', label: 'Fish dried', value: fmtInt(dried) + ' kg', sub: 'this month · completed', go: '#/reports?tab=generate' },
       { icon: '♙', label: 'Active members', value: S.members.filter(m => m.active).length, sub: 'across ' + Object.keys(SAMAHAN).length + ' samahan', go: '#/members' }
     ];
     return `
-    <div class="page-head"><div><h1>Your drying network, at a glance</h1><p>Monitor association devices and batch activity in ${PROVINCE}. Updated today, ${NOW_LABEL}.</p></div>
-      <div class="actions"><a class="btn btn-primary" href="#/reports?tab=generate" style="width:224px">▦&nbsp; Generate report</a></div></div>
+    <div class="page-head hero"><div><p class="hero-date"><span>${fmtNice(TODAY)}</span><span>${PROVINCE}</span></p><h1>Your drying network, at a glance</h1><p>Monitor association devices and batch activity in ${PROVINCE}. Updated today, ${NOW_LABEL}.</p></div>
+      <div class="actions"><a class="btn btn-primary" href="#/reports?tab=generate">▦&nbsp; Generate report</a></div></div>
     <div class="kpis four">${kpis.map(k => `<a class="kpi ${k.tone ? 'tone-' + k.tone : ''}" href="${k.go}"><span class="k-label">${k.icon} ${k.label}</span><span class="k-value">${k.value}</span><span class="k-sub">${k.sub}</span></a>`).join('')}</div>
     <div class="grid-2">
       ${deviceStatusCard()}
-      <section class="card"><div class="card-head" style="margin-bottom:4px"><div><h2>Batches per week</h2><p class="sub">November 2026 · ${wk.total} batches · avg. ${wk.avg.toFixed(1)} per week</p></div></div>${wk.svg}</section>
+      <section class="card"><div class="card-head" style="margin-bottom:4px"><div><h2>Batches per week</h2><p class="sub">Last 5 weeks, Monday to Sunday · ${wk.total} batches · avg. ${wk.avg.toFixed(1)} per week</p></div></div>${wk.svg}</section>
     </div>
     ${fishCard('dash', BATCHES.filter(b => monthOf(b.date) === monthOf(TODAY)), 'November 2026')}
-    <section class="card"><div class="card-head"><h2>Recent batches</h2><a class="btn btn-outline" href="#/reports" style="width:230px">→&nbsp; View batch history</a></div>
+    <section class="card"><div class="card-head"><h2>Recent batches</h2><a class="btn btn-outline" href="#/reports">→&nbsp; View batch history</a></div>
       <div class="table-wrap"><table class="tbl compact"><thead><tr><th>Batch no.</th><th>Date</th><th>Samahan</th><th>Device</th><th>Operator</th><th>Fish type</th><th>Status</th></tr></thead><tbody>
       ${BATCHES.slice(0, 6).map(b => `<tr data-action="open-batch" data-id="${b.id}" tabindex="0"><td><b class="bno">${b.id}</b></td><td>${fmtShort(b.date)} · ${b.time}</td><td>${esc(b.samahan)}</td><td>${b.device}</td><td>${esc(b.by)}</td><td>${esc(b.fish)}</td><td class="status ${b.status === 'Running' ? 'running' : ''}">${statusIcon(b.status)} ${b.status}</td></tr>`).join('')}
       </tbody></table></div></section>`;
@@ -331,7 +379,7 @@
       </tbody></table><p class="hint" style="margin-top:10px">*Dried output counts completed batches only.</p></div>` : `
       <div class="fish-body">
         ${donutChart(ranked.map(r => ({ label: r.fish, value: r[key], color: fishColor(r.fish), tip: `<b>${esc(r.fish)}</b><br>${r.batches} batches · ${fmtInt(r.kg)} kg loaded · ${fmtInt(r.dried)} kg dried<br>${pct(r)} of ${unit}` })), key === 'kg' ? fmtInt(total) : total, unit, 'Fish types dried')}
-        <ul class="donut-legend">${ranked.map(r => `<li data-tip="<b>${esc(r.fish)}</b><br>${r.batches} batches · ${fmtInt(r.kg)} kg loaded"><span class="swatch" style="background:${fishColor(r.fish)}"></span><span class="nm">${esc(r.fish)}</span><span class="vl">${val(r)}</span><span class="pc">${pct(r)}</span>${tag(r) || '<span></span>'}</li>`).join('')}
+        <ul class="donut-legend">${ranked.map(r => `<li tabindex="0" data-tip="<b>${esc(r.fish)}</b><br>${r.batches} batches · ${fmtInt(r.kg)} kg loaded"><span class="swatch" style="background:${fishColor(r.fish)}"></span><span class="nm">${esc(r.fish)}</span><span class="vl">${val(r)}</span><span class="pc">${pct(r)}</span>${tag(r) || '<span></span>'}</li>`).join('')}
           ${zero.map(r => `<li class="zero"><span class="swatch" style="background:${fishColor(r.fish)}"></span><span class="nm">${esc(r.fish)}</span><span class="vl">No batches yet</span><span class="pc">0%</span><span></span></li>`).join('')}</ul>
         <div class="insights">
           <div><div class="lbl">▲ Most processed</div><div class="big">${esc(most.fish)}</div><div class="small">${val(most)} · ${pct(most)} of ${unit}</div></div>
@@ -349,7 +397,6 @@
         </div></div>
       ${body}</section>`;
   }
-  function refreshFish() { render(); }
 
   /* ---------------- devices ---------------- */
   function filteredDevices() {
@@ -379,26 +426,26 @@
     if (S.dev.loading) content = `<div class="card empty"><span class="spinner dark"></span><b style="margin-top:12px">Refreshing devices…</b>Checking the latest signal from each dehydrator.</div>`;
     else if (!list.length) content = `<div class="card empty"><b>No devices found</b>Try a different search or filter.<br><br><button class="btn btn-outline" data-action="dev-clear">× Clear filters</button></div>`;
     else if (S.dev.view === 'cards') content = `<div class="dev-grid">${shown.map(d => `
-      <button class="dev-card st-${devState(d)}" data-action="open-device" data-id="${d.id}">
-        <div class="top"><b>${d.id}</b>${d.on ? '<span class="pill-on">✓ ON</span>' : '<span class="pill-off">○ OFF</span>'}</div>
-        <div class="assoc">${esc(SAMAHAN[d.samahan].full)}</div><div class="loc">${esc(d.location)}</div>
-        <div class="power">${POWER_ICON[d.power]} ${d.power}</div><div class="seen">Last seen: ${d.lastSeen}</div><hr>${devCurrent(d)}</button>`).join('')}</div>`;
+      <button class="dev-card st-${devState(d)}" data-action="open-device" data-id="${d.id}" aria-label="${d.id}, ${d.on ? (d.run ? 'running batch ' + d.run.id : 'on, idle') : 'off'}">
+        <span class="top"><b>${d.id}</b>${d.on ? '<span class="pill-on">✓ ON</span>' : '<span class="pill-off">○ OFF</span>'}</span>
+        <span class="assoc">${esc(SAMAHAN[d.samahan].full)}</span><span class="loc">${esc(d.location)}</span>
+        <span class="power">${POWER_ICON[d.power]} ${d.power}</span><span class="seen">Last seen: ${d.lastSeen}</span><span class="hr" aria-hidden="true"></span>${devCurrent(d)}</button>`).join('')}</div>`;
     else content = `<div class="card" style="padding:8px 12px"><div class="table-wrap"><table class="tbl lined"><thead><tr><th>Device</th><th>Samahan</th><th>Location</th><th>Status</th><th>Power</th><th>Last seen</th><th>Current batch</th></tr></thead><tbody>
       ${shown.map(d => `<tr class="click" data-action="open-device" data-id="${d.id}" tabindex="0"><td><b>${d.id}</b></td><td>${esc(d.samahan)}</td><td>${esc(d.location)}</td><td>${d.on ? '<span class="pill-on">✓ ON</span>' : '<span class="pill-off">○ OFF</span>'}</td><td>${d.power}</td><td>${d.lastSeen.replace(/^just now$/, 'Just now')}</td><td class="nw">${d.run ? `<span class="status running">↻ <span class="bno">${d.run.id}</span> · ${d.run.pct}%</span>` : '—'}</td></tr>`).join('')}
       </tbody></table></div></div>`;
     return `
-    <div class="page-head"><div><h1>Devices</h1><p>${n} dehydrators across ${Object.keys(SAMAHAN).length} fisherfolk associations in ${PROVINCE}</p></div><div class="actions"><button class="btn btn-outline" data-action="dev-refresh" style="width:156px">⟳&nbsp; Refresh</button></div></div>
+    <div class="page-head"><div><h1>Devices</h1><p>${n} dehydrators across ${Object.keys(SAMAHAN).length} fisherfolk associations in ${PROVINCE}</p></div><div class="actions"><button class="btn btn-outline" data-action="dev-refresh">⟳&nbsp; Refresh</button></div></div>
     <div class="kpis four" style="margin-bottom:14px">${tiles.map(t => `<button class="kpi ${t[4] ? 'tone-' + t[4] : ''} ${S.dev.status === t[0] && t[0] !== 'all' ? 'selected' : ''}" data-action="dev-tile" data-v="${t[0]}" aria-pressed="${S.dev.status === t[0]}"><span class="k-label">${t[1]}</span><span class="k-value">${t[2]}</span><span class="k-sub">${t[3]}</span></button>`).join('')}</div>
     <div class="legend-row"><span><i class="dot" style="background:#1f9d55"></i>ON · connected</span><span><i class="dot" style="background:#d03b3b"></i>OFF · no signal</span><span><i class="dot" style="background:#0b5ed7"></i>Running · ON and drying a batch</span></div>
     <div class="toolbar">
       <div class="search-wrap"><label class="sr-only" for="dev-q">Search device or location</label><input class="input" id="dev-q" data-input="dev-q" placeholder="Search device or location" value="${esc(S.dev.q)}"></div>
       <select class="select pill" data-change="dev-status" aria-label="Filter status">${[['all', 'Status: All'], ['on', 'Status: ON'], ['off', 'Status: OFF'], ['running', 'Status: Running'], ['idle', 'Status: ON · idle']].map(o => `<option value="${o[0]}" ${S.dev.status === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select>
-      <select class="select pill" data-change="dev-samahan" aria-label="Filter samahan" style="min-width:216px"><option value="all">All samahan</option>${Object.keys(SAMAHAN).map(s => `<option ${S.dev.samahan === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
-      <div class="views"><button class="btn btn-sm btn-outline ${S.dev.view === 'cards' ? 'active' : ''}" data-action="dev-view" data-v="cards" style="height:48px;width:112px">▦ Cards</button><button class="btn btn-sm btn-outline ${S.dev.view === 'table' ? 'active' : ''}" data-action="dev-view" data-v="table" style="height:48px;width:116px">☷ Table</button></div>
+      <select class="select pill" data-change="dev-samahan" aria-label="Filter samahan"><option value="all">All samahan</option>${Object.keys(SAMAHAN).map(s => `<option ${S.dev.samahan === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+      <div class="views"><button class="btn btn-sm btn-outline ${S.dev.view === 'cards' ? 'active' : ''}" data-action="dev-view" data-v="cards">▦ Cards</button><button class="btn btn-sm btn-outline ${S.dev.view === 'table' ? 'active' : ''}" data-action="dev-view" data-v="table">☷ Table</button></div>
     </div>
     <div id="dev-results">${content}</div>
     <div class="pager"><span class="muted">Showing ${list.length ? ((S.dev.page - 1) * per + 1) + '–' + ((S.dev.page - 1) * per + shown.length) : 0} of ${list.length} devices</span>
-      <div class="pg">${S.dev.page > 1 ? '<button class="btn btn-outline" data-action="dev-page" data-d="-1" style="width:174px">←&nbsp; Previous page</button>' : ''}${S.dev.page < pages ? '<button class="btn btn-outline" data-action="dev-page" data-d="1" style="width:174px">→&nbsp; Next page</button>' : ''}</div></div>`;
+      <div class="pg">${S.dev.page > 1 ? '<button class="btn btn-outline" data-action="dev-page" data-d="-1">←&nbsp; Previous page</button>' : ''}${S.dev.page < pages ? '<button class="btn btn-outline" data-action="dev-page" data-d="1">→&nbsp; Next page</button>' : ''}</div></div>`;
   }
 
   function deviceDrawer(id) {
@@ -415,7 +462,7 @@
     } else mid = `<div class="cur-batch" style="background:var(--green-bg)"><h3>ON · no batch running</h3><p style="color:var(--text-2)">The device is online and ready. Batches are started by the samahan operator.</p></div>`;
     return `<div class="backdrop" data-action="close-overlay"></div>
     <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="dd-title">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start"><div><h2 id="dd-title">${d.id}</h2><p class="meta">${esc(SAMAHAN[d.samahan].full)}</p></div><button class="icon-btn" data-action="close-overlay" aria-label="Close device detail" style="width:56px">×</button></div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start"><div><h2 id="dd-title">${d.id}</h2><p class="meta">${esc(SAMAHAN[d.samahan].full)}</p></div><button class="icon-btn" data-action="close-overlay" aria-label="Close device detail">×</button></div>
       <p class="stat-line ${d.run ? 'run' : d.on ? 'ok' : 'bad'}">${d.run ? '↻ Running a batch · Last seen ' + d.lastSeen : d.on ? '✓ ON · Last seen ' + d.lastSeen : '⚠ OFF · No signal since ' + d.lastSeen}</p>
       <p class="meta">${POWER_ICON[d.power]} ${d.power} · ${esc(d.location)}</p>
       <p class="meta">Assigned members: ${esc(S.members.filter(m => m.device === d.id).map(m => m.name).join(', ') || 'None')}</p>
@@ -438,7 +485,7 @@
     const today = BATCHES.filter(b => b.date === TODAY && b.status !== 'Running');
     return `
     <div class="page-head"><div><h1>Batch Monitoring</h1><p>Live view of batches drying right now · Updated today, ${NOW_LABEL}</p></div>
-      <div class="actions"><button class="btn btn-outline" data-action="mon-refresh" style="width:156px">⟳&nbsp; Refresh</button><a class="btn btn-primary" href="#/reports" style="width:230px">☷&nbsp; Batch history</a></div></div>
+      <div class="actions"><button class="btn btn-outline" data-action="mon-refresh">⟳&nbsp; Refresh</button><a class="btn btn-primary" href="#/reports">☷&nbsp; Batch history</a></div></div>
     <div class="kpis four">
       <div class="kpi static tone-blue"><span class="k-label">↻ Batches running</span><span class="k-value">${all.length}</span><span class="k-sub">on ${all.length} dehydrators</span></div>
       <div class="kpi static"><span class="k-label">⚖ Fish in dehydrators</span><span class="k-value">${fmtInt(loaded)} kg</span><span class="k-sub">fresh weight loaded</span></div>
@@ -447,19 +494,19 @@
     </div>
     <div class="toolbar">
       <div class="search-wrap"><label class="sr-only" for="mon-q">Search batch, device or operator</label><input class="input" id="mon-q" data-input="mon-q" placeholder="Search batch no., device or operator" value="${esc(m.q)}"></div>
-      <select class="select pill" data-change="mon" data-k="samahan" aria-label="Samahan" style="min-width:216px"><option value="all">All samahan</option>${Object.keys(SAMAHAN).map(s => `<option ${m.samahan === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+      <select class="select pill" data-change="mon" data-k="samahan" aria-label="Samahan"><option value="all">All samahan</option>${Object.keys(SAMAHAN).map(s => `<option ${m.samahan === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
       <select class="select pill" data-change="mon" data-k="fish" aria-label="Fish type"><option value="all">Fish: All</option>${S.fishTypes.map(f => `<option value="${esc(f.name)}" ${m.fish === f.name ? 'selected' : ''}>Fish: ${esc(f.name)}</option>`).join('')}</select>
     </div>
     ${S.mon.loading ? `<div class="card empty"><span class="spinner dark"></span><b style="margin-top:12px">Getting the latest readings…</b></div>` : list.length ? `<div class="mon-grid">${list.map(b => { const L = b.live, cur = +(b.start - b.start * 0.6 * L.pct / 100).toFixed(1); return `
       <button class="mon-card ${L.long ? 'warn' : ''}" data-action="open-batch" data-id="${b.id}">
-        <div class="top"><span class="bno big">${b.id}</span><span class="status running">↻ Running</span></div>
-        <p class="who">${esc(b.fish)} · ${b.device} · ${esc(b.samahan)}</p><p class="muted">Operator: ${esc(b.by)} · started ${L.started}</p>
-        <div class="progress big"><i style="width:${L.pct}%"></i></div>
-        <div class="mon-pct"><b>${L.pct}%</b><span>${L.left} left</span></div>
-        <div class="readings"><div><small>Weight</small><b>${b.start} → ${cur} kg</b></div><div><small>Temp.</small><b>${L.temp} °C</b></div><div><small>Humidity</small><b>${L.hum}%</b></div></div>
-        ${L.long ? `<p class="alert-line">⚠ Running longer than usual · ${L.elapsed} elapsed</p>` : `<p class="muted">${POWER_ICON[b.power]} ${b.power} · ${L.elapsed} elapsed</p>`}
+        <span class="top"><span class="bno big">${b.id}</span><span class="status running">↻ Running</span></span>
+        <span class="who">${esc(b.fish)} · ${b.device} · ${esc(b.samahan)}</span><span class="muted">Operator: ${esc(b.by)} · started ${L.started}</span>
+        <span class="progress big"><i style="width:${L.pct}%"></i></span>
+        <span class="mon-pct"><b>${L.pct}%</b><span>${L.left} left</span></span>
+        <span class="readings"><span><small>Weight</small><b>${b.start} → ${cur} kg</b></span><span><small>Temp.</small><b>${L.temp} °C</b></span><span><small>Humidity</small><b>${L.hum}%</b></span></span>
+        ${L.long ? `<span class="alert-line">⚠ Running longer than usual · ${L.elapsed} elapsed</span>` : `<span class="muted">${POWER_ICON[b.power]} ${b.power} · ${L.elapsed} elapsed</span>`}
       </button>`; }).join('')}</div>` : `<div class="card empty"><b>No running batches match</b>Try another samahan, fish type or search.</div>`}
-    <section class="card" style="margin-top:24px"><div class="card-head"><div><h2>Finished today</h2><p class="sub">${fmtNice(TODAY)} · ${today.length} batch${today.length === 1 ? '' : 'es'}</p></div><a class="btn btn-outline" href="#/reports" style="width:230px">→&nbsp; View batch history</a></div>
+    <section class="card" style="margin-top:24px"><div class="card-head"><div><h2>Finished today</h2><p class="sub">${fmtNice(TODAY)} · ${today.length} batch${today.length === 1 ? '' : 'es'}</p></div><a class="btn btn-outline" href="#/reports">→&nbsp; View batch history</a></div>
       ${today.length ? `<div class="table-wrap"><table class="tbl compact"><thead><tr><th>Batch no.</th><th>Started</th><th>Device</th><th>Samahan</th><th>Operator</th><th>Fish type</th><th>Start kg</th><th>Final kg</th><th>Status</th></tr></thead><tbody>
       ${today.map(b => `<tr data-action="open-batch" data-id="${b.id}" tabindex="0"><td><b class="bno">${b.id}</b></td><td>${b.time}</td><td>${b.device}</td><td>${esc(b.samahan)}</td><td>${esc(b.by)}</td><td>${esc(b.fish)}</td><td>${kg(b.start)}</td><td>${kg(b.final)}</td><td class="status">${statusIcon(b.status)} ${b.status}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No batches have finished yet today.</p>'}
     </section>`;
@@ -493,7 +540,7 @@
     return `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Weight readings: ${readings.map(r => r[0] + ' ' + r[1] + ' kg').join(', ')}">
       ${grid.map(g => `<line x1="${L}" x2="${R}" y1="${y(g)}" y2="${y(g)}" stroke="#cddef4" stroke-width="1"/><text x="${L - 14}" y="${y(g) + 4}" text-anchor="end" font-size="13" fill="#4a5b7a">${g}</text>`).join('')}
       <polyline points="${pts}" fill="none" stroke="#0b5ed7" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-      ${readings.map((r, i) => `<circle cx="${x(i)}" cy="${y(r[1])}" r="5" fill="#0b5ed7" stroke="#fff" stroke-width="2"/><circle cx="${x(i)}" cy="${y(r[1])}" r="16" fill="transparent" data-tip="<b>${r[0]}</b> · ${r[1]} kg"/><text x="${x(i)}" y="${B + 28}" text-anchor="middle" font-size="13" fill="#4a5b7a">${r[0]}</text>`).join('')}
+      ${readings.map((r, i) => `<circle cx="${x(i)}" cy="${y(r[1])}" r="5" fill="#0b5ed7" stroke="#fff" stroke-width="2"/><circle cx="${x(i)}" cy="${y(r[1])}" r="16" fill="transparent" tabindex="0" data-tip="<b>${r[0]}</b> · ${r[1]} kg"/><text x="${x(i)}" y="${B + 28}" text-anchor="middle" font-size="13" fill="#4a5b7a">${r[0]}</text>`).join('')}
     </svg>`;
   }
   function pageBatch(id) {
@@ -504,9 +551,9 @@
     const reduced = Math.round((b.start - final) / b.start * 100);
     const tiles = [['Start weight', kg(b.start), 'kg'], [running ? 'Current weight' : 'Final weight', kg(final), running ? 'kg · latest reading' : 'kg'], ['Weight reduced', reduced, running ? '% so far' : '%'], ['Duration', b.dur, running ? 'elapsed · ' + b.live.left + ' left' : 'total drying time'], ['Avg. temperature', b.temp, '°C']];
     return `
-    <a class="btn btn-outline back-link no-print" href="${running ? '#/monitoring' : '#/reports'}" style="width:230px">←&nbsp; ${running ? 'Batch Monitoring' : 'Batch history'}</a>
+    <a class="btn btn-outline back-link no-print" href="${running ? '#/monitoring' : '#/reports'}">←&nbsp; ${running ? 'Batch Monitoring' : 'Batch history'}</a>
     <div class="page-head"><div><h1>Batch <span class="bno">${b.id}</span>${running ? ' <span class="live-pill">● LIVE</span>' : ''}</h1><p>${esc(b.fish)} · ${esc(b.samahan)} · ${b.device} · ${fmtNice(b.date)}, ${b.time} · Operator: <b>${esc(b.by)}</b></p></div>
-      <div class="actions" style="align-items:center"><span class="status strong ${running ? 'running' : ''}">${statusIcon(b.status)} ${b.status}</span><button class="btn btn-primary no-print" data-action="export-batch" data-id="${b.id}" style="width:254px">↓&nbsp; Export this batch (CSV)</button></div></div>
+      <div class="actions" style="align-items:center"><span class="status strong ${running ? 'running' : ''}">${statusIcon(b.status)} ${b.status}</span><button class="btn btn-primary no-print" data-action="export-batch" data-id="${b.id}">↓&nbsp; Export this batch (CSV)</button></div></div>
     <div class="kpis five-sm">${tiles.map(t => `<div class="kpi"><span class="k-label">${t[0]}</span><span class="k-value">${t[1]}</span><span class="k-sub">${t[2]}</span></div>`).join('')}</div>
     <div class="grid-detail">
       <section class="card"><h2>Weight over time</h2><p class="sub" style="margin-bottom:14px">Kilograms · readings every hour</p>${lineChart(d.readings)}</section>
@@ -518,18 +565,26 @@
   /* ---------------- reports: batch history + report generation ---------------- */
   const RANGES = {
     all: ['All dates', '2026-01-01', '2026-12-31'], nov: ['November 2026', '2026-11-01', '2026-11-30'], oct: ['October 2026', '2026-10-01', '2026-10-31'],
-    w4: ['Nov 23 – 29, 2026', '2026-11-23', '2026-11-29'], w3: ['Nov 16 – 22, 2026', '2026-11-16', '2026-11-22'], w2: ['Nov 9 – 15, 2026', '2026-11-09', '2026-11-15'], w1: ['Nov 2 – 8, 2026', '2026-11-02', '2026-11-08'],
     y2026: ['Year 2026', '2026-01-01', '2026-12-31']
   };
-  const REPORT_TYPES = { weekly: ['▥ Weekly', 'One week at a time', ['w4', 'w3', 'w2', 'w1']], monthly: ['▦ Monthly', 'Month overview', ['nov', 'oct']], yearly: ['▤ Yearly', 'Annual overview', ['y2026']], custom: ['☷ Custom range', 'Pick start and end dates', []] };
-  const OPERATORS = () => Array.from(new Set(BATCHES.map(b => b.by))).sort();
+  WEEKS.forEach(w => { RANGES[w.key] = [w.label + (w.key === 'wk0' ? ' (this week)' : ''), w.from, w.to]; });
+  const REPORT_TYPES = { weekly: ['▥ Weekly', 'One week at a time, Monday to Sunday', WEEKS.map(w => w.key)], monthly: ['▦ Monthly', 'Month overview', ['nov', 'oct']], yearly: ['▤ Yearly', 'Annual overview', ['y2026']], custom: ['☷ Custom range', 'Pick start and end dates', []] };
+  const OPERATORS = sam => Array.from(new Set(BATCHES.filter(b => !sam || sam === 'all' || b.samahan === sam).map(b => b.by))).sort();
   const opt = (v, cur, label) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(label || v)}</option>`;
   const filterSelects = (f, prefix, kind) => `
       <div class="field"><label for="${prefix}-sam">Samahan</label><select class="select" id="${prefix}-sam" data-change="${kind}" data-k="samahan">${opt('all', f.samahan, 'All samahan')}${Object.keys(SAMAHAN).map(s => opt(s, f.samahan)).join('')}</select></div>
-      <div class="field"><label for="${prefix}-dev">Device</label><select class="select" id="${prefix}-dev" data-change="${kind}" data-k="device">${opt('all', f.device, 'All devices')}${DEVICES.map(d => opt(d.id, f.device)).join('')}</select></div>
-      <div class="field"><label for="${prefix}-op">Operator</label><select class="select" id="${prefix}-op" data-change="${kind}" data-k="operator">${opt('all', f.operator, 'All operators')}${OPERATORS().map(o => opt(o, f.operator)).join('')}</select></div>
+      <div class="field"><label for="${prefix}-dev">Device</label><select class="select" id="${prefix}-dev" data-change="${kind}" data-k="device">${opt('all', f.device, f.samahan === 'all' ? 'All devices' : 'All ' + f.samahan + ' devices')}${DEVICES.filter(d => f.samahan === 'all' || d.samahan === f.samahan).map(d => opt(d.id, f.device)).join('')}</select></div>
+      <div class="field"><label for="${prefix}-op">Operator</label><select class="select" id="${prefix}-op" data-change="${kind}" data-k="operator">${opt('all', f.operator, 'All operators')}${OPERATORS(f.samahan).map(o => opt(o, f.operator)).join('')}</select></div>
       <div class="field"><label for="${prefix}-fish">Fish type</label><select class="select" id="${prefix}-fish" data-change="${kind}" data-k="fish">${opt('all', f.fish, 'All fish types')}${S.fishTypes.map(x => opt(x.name, f.fish)).join('')}</select></div>
       <div class="field"><label for="${prefix}-pow">Power source</label><select class="select" id="${prefix}-pow" data-change="${kind}" data-k="power">${opt('all', f.power, 'All power sources')}${['Electric', 'Biomass', 'Solar'].map(x => opt(x, f.power)).join('')}</select></div>`;
+  /* keep Device and Operator consistent with the chosen samahan (and samahan with a chosen device) */
+  function fixCascade(f, changed) {
+    if (changed === 'samahan') {
+      if (f.device !== 'all' && f.samahan !== 'all' && DEVICES.find(d => d.id === f.device).samahan !== f.samahan) f.device = 'all';
+      if (f.operator !== 'all' && !OPERATORS(f.samahan).includes(f.operator)) f.operator = 'all';
+    }
+    if (changed === 'device' && f.device !== 'all') f.samahan = DEVICES.find(d => d.id === f.device).samahan;
+  }
   const matches = (b, f) => (f.samahan === 'all' || b.samahan === f.samahan) && (f.device === 'all' || b.device === f.device) && (f.operator === 'all' || b.by === f.operator) && (f.fish === 'all' || b.fish === f.fish) && (f.power === 'all' || b.power === f.power);
 
   function historyList() {
@@ -553,13 +608,13 @@
     return `
     <div class="filters f4">
       <div class="field"><label for="bh-q">Search</label><div class="search-wrap"><input class="input" id="bh-q" data-input="bh-q" placeholder="Batch no., operator, device…" value="${esc(f.q)}"></div></div>
-      <div class="field"><label for="bh-range">Date range</label><select class="select" id="bh-range" data-change="bh" data-k="range">${['all', 'nov', 'oct', 'w4', 'w3', 'w2', 'w1'].map(k => opt(k, f.range, RANGES[k][0])).join('')}</select></div>
+      <div class="field"><label for="bh-range">Date range</label><select class="select" id="bh-range" data-change="bh" data-k="range">${['all', 'nov', 'oct'].concat(WEEKS.map(w => w.key)).map(k => opt(k, f.range, RANGES[k][0])).join('')}</select></div>
       ${filterSelects(f, 'bh', 'bh')}
       <div class="field"><label for="bh-st">Status</label><select class="select" id="bh-st" data-change="bh" data-k="status">${opt('all', f.status, 'All statuses')}${['Running', 'Completed', 'Stopped'].map(x => opt(x, f.status)).join('')}</select></div>
     </div>
     <div class="filters-row">
-      <button class="btn btn-outline" data-action="bh-clear" style="width:184px" ${active ? '' : 'disabled'}>×&nbsp; Clear filters</button>
-      <button class="btn btn-outline" data-action="bh-export" style="width:200px" ${list.length ? '' : 'disabled'}>↓&nbsp; Export list (CSV)</button>
+      <button class="btn btn-outline" data-action="bh-clear" ${active ? '' : 'disabled'}>×&nbsp; Clear filters</button>
+      <button class="btn btn-outline" data-action="bh-export" ${list.length ? '' : 'disabled'}>↓&nbsp; Export list (CSV)</button>
       <span class="count"><b>${list.length}</b> batch${list.length === 1 ? '' : 'es'} found · <b>${fmtInt(dried)} kg</b> dried</span>
     </div>
     <section class="card" style="padding:4px 12px">
@@ -568,7 +623,7 @@
       </tbody></table></div>` : `<div class="empty"><b>No batches match your filters</b>Try a different search, date range or filter.<br><br><button class="btn btn-outline" data-action="bh-clear">× Clear filters</button></div>`}
     </section>
     <div class="pager"><span class="muted">Showing ${list.length ? ((f.page - 1) * per + 1) + '–' + ((f.page - 1) * per + shown.length) : 0} of ${list.length} batches</span>
-      <div class="pg"><button class="btn btn-outline" data-action="bh-page" data-d="-1" style="width:164px" ${f.page <= 1 ? 'disabled' : ''}>←&nbsp; Previous</button><span>${f.page} / ${pages}</span><button class="btn btn-outline" data-action="bh-page" data-d="1" style="width:142px" ${f.page >= pages ? 'disabled' : ''}>→&nbsp; Next</button></div></div>`;
+      <div class="pg"><button class="btn btn-outline" data-action="bh-page" data-d="-1" ${f.page <= 1 ? 'disabled' : ''}>←&nbsp; Previous</button><span>${f.page} / ${pages}</span><button class="btn btn-outline" data-action="bh-page" data-d="1" ${f.page >= pages ? 'disabled' : ''}>→&nbsp; Next</button></div></div>`;
   }
   function tabGenerate() {
     const r = S.rep;
@@ -590,10 +645,10 @@
         <button class="fmt-card ${r.fmt === 'pdf' ? 'active' : ''}" role="radio" aria-checked="${r.fmt === 'pdf'}" data-action="rep-fmt" data-v="pdf"><span class="fmt-ic pdf">PDF</span><span><b>PDF document</b><small>Ready to print or share. Includes totals, operators and the batch list.</small></span></button>
         <button class="fmt-card ${r.fmt === 'csv' ? 'active' : ''}" role="radio" aria-checked="${r.fmt === 'csv'}" data-action="rep-fmt" data-v="csv"><span class="fmt-ic csv">CSV</span><span><b>CSV spreadsheet</b><small>Opens in Excel or Google Sheets for your own calculations.</small></span></button>
       </div>
-      <button class="btn btn-primary" data-action="rep-generate" style="margin-top:22px;min-width:280px">▦&nbsp; Generate report</button>
+      <button class="btn btn-primary" data-action="rep-generate" style="margin-top:22px">▦&nbsp; Generate report</button>
     </section>
     <section class="card" style="margin-top:24px"><h2 class="section-title" style="margin-bottom:14px">Recent reports</h2>
-      ${RECENT_REPORTS.map((x, i) => `<div class="recent-row"><b>${esc(x.name)}</b><span>${esc(x.meta)} · ${x.fmt.toUpperCase()}</span><button class="btn btn-outline" data-action="recent-download" data-i="${i}" style="width:178px">↓&nbsp; Download</button></div>`).join('')}
+      ${RECENT_REPORTS.map((x, i) => `<div class="recent-row"><b>${esc(x.name)}</b><span>${esc(x.meta)} · ${x.fmt.toUpperCase()}</span><button class="btn btn-outline" data-action="recent-download" data-i="${i}">↓&nbsp; Download</button></div>`).join('')}
     </section>`;
   }
   function startGenerate() {
@@ -606,7 +661,7 @@
       const bar = $('#gen-bar'), txt = $('#gen-txt');
       if (!bar) { clearInterval(tick); r.generating = false; return; }
       bar.style.width = r.progress + '%'; txt.textContent = r.progress + '% · ' + steps[Math.min(3, Math.floor(r.progress / 26))];
-      if (r.progress >= 100) { clearInterval(tick); setTimeout(() => { r.generating = false; go('#/reports/preview'); toast('✓ Your report is ready.'); }, 250); }
+      if (r.progress >= 100) { clearInterval(tick); setTimeout(() => { r.generating = false; S.lastReport = Object.assign({}, r, { generating: false, progress: 0 }); store.set('agap.lastReport', S.lastReport); go('#/reports/preview'); toast('✓ Your report is ready.'); }, 250); }
     }, 120);
   }
   function buildReport(cfg) {
@@ -620,30 +675,31 @@
     const avgMin = done.length ? Math.round(sum(done.map(b => ({ m: durMin(b.dur) })), 'm') / done.length) : 0;
     const title = { weekly: 'Weekly drying report', monthly: 'Monthly drying report', yearly: 'Yearly drying report', custom: 'Custom-range drying report' }[cfg.type];
     const period = cfg.type === 'custom' ? fmtNice(cfg.from) + ' – ' + fmtNice(cfg.to) : range[0];
+    const note = range[1] < FIRST_RECORD ? 'Records start ' + fmtNice(FIRST_RECORD) + '; earlier dates have no data.' : '';
     const scope = [cfg.samahan === 'all' ? 'All samahan' : cfg.samahan, cfg.device === 'all' ? 'All devices' : cfg.device, cfg.operator === 'all' ? 'All operators' : cfg.operator, cfg.fish === 'all' ? 'All fish types' : cfg.fish, cfg.power === 'all' ? 'All power sources' : cfg.power].join(' · ');
     // batches over time
     let buckets;
-    if (cfg.type === 'yearly') buckets = MONTHS.map((m, i) => [m, list.filter(b => +b.date.slice(5, 7) === i + 1).length]);
+    if (cfg.type === 'yearly') buckets = MONTHS.map((m, i) => [m, list.filter(b => +b.date.slice(5, 7) === i + 1).length, m + ' 2026']).slice(+FIRST_RECORD.slice(5, 7) - 1, +TODAY.slice(5, 7));
     else { const from = new Date(range[1] + 'T00:00:00'), to = new Date((range[2] < TODAY ? range[2] : TODAY) + 'T00:00:00'); buckets = [];
       for (let d = new Date(from); d <= to; d.setDate(d.getDate() + 1)) { const iso = d.toISOString ? d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') : ''; buckets.push([String(d.getDate()), list.filter(b => b.date === iso).length, MONTHS[d.getMonth()] + ' ' + d.getDate()]); } }
-    return { cfg, title, period, scope, list, done: done.length, running: list.filter(b => b.status === 'Running').length, stopped: list.filter(b => b.status === 'Stopped').length,
+    return { cfg, title, period, note, scope, list, done: done.length, running: list.filter(b => b.status === 'Running').length, stopped: list.filter(b => b.status === 'Stopped').length,
       fresh: sum(list, 'start'), driedKg, reduction: freshDone ? Math.round((1 - driedKg / freshDone) * 100) : 0, avgDur: Math.floor(avgMin / 60) + ' h ' + String(avgMin % 60).padStart(2, '0') + ' m',
       byFish, byOperator: group('by'), bySamahan: group('samahan'), buckets, generated: fmtNice(TODAY) + ', ' + NOW_LABEL + ' · ' + S.admin.name };
   }
   function pageReportPreview() {
-    const R = buildReport(S.rep);
+    const R = buildReport(S.lastReport);
     const maxB = Math.max(1, ...R.buckets.map(x => x[1]));
     const totalRowDried = R.byFish.reduce((a, r) => a + r.dried, 0);
     const listShown = S.rep.showAll ? R.list : R.list.slice(0, 12);
     const fmtBtn = f => f === 'pdf' ? '↓&nbsp; Download PDF' : '↓&nbsp; Download CSV';
     const other = S.rep.fmt === 'pdf' ? 'csv' : 'pdf';
     return `
-    <div class="page-head" style="margin-bottom:18px"><div><h1>${R.title}</h1><p>${esc(R.period)} · ${esc(R.scope)}</p></div></div>
-    <div class="no-print" style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:24px">
-      <a class="btn btn-outline" href="#/reports?tab=generate" style="width:188px">←&nbsp; Edit filters</a><span style="flex:1"></span>
-      <button class="btn btn-primary" data-action="rep-download" data-fmt="${S.rep.fmt}" style="min-width:212px">${fmtBtn(S.rep.fmt)}</button>
-      <button class="btn btn-outline" data-action="rep-download" data-fmt="${other}" style="min-width:200px">${fmtBtn(other)}</button>
-      <button class="btn btn-outline" data-action="rep-print" style="width:150px">⎙&nbsp; Print</button></div>
+    <div class="page-head" style="margin-bottom:18px"><div><h1>${R.title}</h1><p>${esc(R.period)} · ${esc(R.scope)}</p>${R.note ? `<p class="report-note">ⓘ ${esc(R.note)}</p>` : ''}</div></div>
+    <div class="no-print report-actions">
+      <a class="btn btn-outline" href="#/reports?tab=generate">←&nbsp; Edit filters</a><span class="spacer"></span>
+      <button class="btn btn-primary" data-action="rep-download" data-fmt="${S.rep.fmt}">${fmtBtn(S.rep.fmt)}</button>
+      <button class="btn btn-outline" data-action="rep-download" data-fmt="${other}">${fmtBtn(other)}</button>
+      <button class="btn btn-outline" data-action="rep-print">⎙&nbsp; Print</button></div>
     ${!R.list.length ? `<div class="card empty"><b>No batches in this report</b>Try a different period or remove some filters.</div>` : `
     <div class="kpis">
       <div class="kpi static"><span class="k-label">Total batches</span><span class="k-value">${R.list.length}</span><span class="k-sub">${R.done} done · ${R.running} running · ${R.stopped} stopped</span></div>
@@ -651,7 +707,7 @@
       <div class="kpi static"><span class="k-label">Fresh fish loaded</span><span class="k-value">${fmtInt(R.fresh)} kg</span><span class="k-sub">All batches in this report</span></div>
       <div class="kpi static"><span class="k-label">Avg. duration</span><span class="k-value">${R.avgDur}</span><span class="k-sub">Completed batches only</span></div>
       <div class="kpi static"><span class="k-label">Weight reduction</span><span class="k-value">${R.reduction}%</span><span class="k-sub">Completed batches only</span></div></div>
-    <div class="grid-2" style="grid-template-columns:1fr 1fr">
+    <div class="grid-half stack-md">
       <section class="card"><h2>Kilograms dried by fish type</h2><p class="sub">How much of each fish was dried, plus the total</p>
         <div class="table-wrap" style="margin-top:12px"><table class="tbl lined"><thead><tr><th>Fish type</th><th class="num">Batches</th><th class="num">Fresh loaded</th><th class="num">Fish dried</th><th class="num">Share</th></tr></thead><tbody>
         ${R.byFish.map(r => `<tr><td><span class="swatch" style="background:${fishColor(r.fish)}"></span><b>${esc(r.fish)}</b></td><td class="num">${r.batches}</td><td class="num">${fmtInt(r.kg)} kg</td><td class="num"><b>${fmtInt(r.dried)} kg</b></td><td class="num">${totalRowDried ? Math.round(r.dried / totalRowDried * 100) : 0}%</td></tr>`).join('')}
@@ -661,8 +717,8 @@
           <ul class="donut-legend">${R.byFish.map(r => `<li><span class="swatch" style="background:${fishColor(r.fish)}"></span><span class="nm">${esc(r.fish)}</span><span class="vl">${fmtInt(r.dried)} kg</span><span class="pc">${totalRowDried ? Math.round(r.dried / totalRowDried * 100) : 0}%</span><span></span></li>`).join('')}</ul></div></section>
     </div>
     <section class="card" style="margin-bottom:20px"><h2>Batches over time</h2><p class="sub">${esc(R.period)}</p>
-      <div class="dbars" role="img" aria-label="Batches over time">${R.buckets.map(o => `<div class="col"><span class="v">${o[1] || ''}</span><span class="b" style="height:${Math.round(o[1] / maxB * 96)}px" data-tip="<b>${o[2] || o[0]}</b> · ${o[1]} batches"></span><small>${o[0]}</small></div>`).join('')}</div></section>
-    <div class="grid-2" style="grid-template-columns:1fr 1fr">
+      <div class="dbars" role="img" aria-label="Batches over time">${R.buckets.map(o => `<div class="col"><span class="v">${o[1] || ''}</span><span class="b" style="height:${Math.round(o[1] / maxB * 96)}px" tabindex="0" data-tip="<b>${o[2] || o[0]}</b> · ${o[1]} batches"></span><small>${o[0]}</small></div>`).join('')}</div></section>
+    <div class="grid-half stack-md">
       <section class="card"><h2 style="margin-bottom:8px">Operators</h2><div class="table-wrap"><table class="tbl lined"><thead><tr><th>Operator</th><th>Samahan</th><th class="num">Batches</th><th class="num">Fish dried</th></tr></thead><tbody>
         ${R.byOperator.map(o => `<tr><td><b>${esc(o.name)}</b></td><td>${esc(o.samahan)}</td><td class="num">${o.batches}</td><td class="num">${fmtInt(o.dried)} kg</td></tr>`).join('')}</tbody></table></div></section>
       <section class="card"><h2 style="margin-bottom:8px">Association summary</h2><div class="table-wrap"><table class="tbl lined"><thead><tr><th>Samahan</th><th class="num">Batches</th><th class="num">Fish dried</th><th class="num">Avg. duration</th></tr></thead><tbody>
@@ -676,9 +732,9 @@
   }
 
   function reportCSV(R) {
-    const rows = [['AGAP Web — ' + R.title], ['Period', R.period], ['Filters', R.scope], ['Generated', R.generated], [],
-      ['SUMMARY'], ['Total batches', R.list.length], ['Completed', R.done], ['Running', R.running], ['Stopped', R.stopped], ['Total fish dried (kg)', R.driedKg.toFixed(1)], ['Fresh fish loaded (kg)', R.fresh.toFixed(1)], ['Average duration', R.avgDur], ['Weight reduction', R.reduction + '%'], [],
-      ['KILOGRAMS DRIED BY FISH TYPE'], ['Fish type', 'Batches', 'Fresh loaded (kg)', 'Fish dried (kg)', 'Share of dried']];
+    const rows = [['AGAP Web — ' + R.title], ['Period', R.period], ['Filters', R.scope], ['Generated', R.generated]].concat(R.note ? [['Note', R.note]] : [], [[]],
+      [['SUMMARY'], ['Total batches', R.list.length], ['Completed', R.done], ['Running', R.running], ['Stopped', R.stopped], ['Total fish dried (kg)', R.driedKg.toFixed(1)], ['Fresh fish loaded (kg)', R.fresh.toFixed(1)], ['Average duration', R.avgDur], ['Weight reduction', R.reduction + '%'], [],
+      ['KILOGRAMS DRIED BY FISH TYPE'], ['Fish type', 'Batches', 'Fresh loaded (kg)', 'Fish dried (kg)', 'Share of dried']]);
     R.byFish.forEach(r => rows.push([r.fish, r.batches, r.kg.toFixed(1), r.dried.toFixed(1), (R.driedKg ? Math.round(r.dried / R.driedKg * 100) : 0) + '%']));
     rows.push(['TOTAL', R.list.length, R.fresh.toFixed(1), R.driedKg.toFixed(1), '100%'], [], ['OPERATORS'], ['Operator', 'Samahan', 'Batches', 'Fish dried (kg)']);
     R.byOperator.forEach(o => rows.push([o.name, o.samahan, o.batches, o.dried.toFixed(1)]));
@@ -720,6 +776,7 @@
     };
     header(true);
     doc.text(M, y, 'Filters: ' + R.scope, { size: 9, color: '#4a5b7a', maxW: PW }); y += 16;
+    if (R.note) { doc.text(M, y, R.note, { size: 9, color: '#4a5b7a', maxW: PW }); y += 16; }
     const kp = [['Total batches', String(R.list.length), [R.done + ' done · ' + R.running + ' running', R.stopped + ' stopped']], ['Total fish dried', fmtInt(R.driedKg) + ' kg', 'completed batches'], ['Fresh fish loaded', fmtInt(R.fresh) + ' kg', 'all batches'], ['Avg. duration', R.avgDur, 'completed only'], ['Weight reduction', R.reduction + '%', 'completed only']];
     const bw = (PW - 4 * 8) / 5;
     kp.forEach((k, i) => { const x = M + i * (bw + 8); doc.rect(x, y, bw, 66, i === 1 ? '#eaf3ff' : '#ffffff', '#cddef4'); doc.text(x + 8, y + 15, k[0], { size: 8, color: '#4a5b7a', maxW: bw - 14 }); doc.text(x + 8, y + 35, k[1], { size: 14, bold: true, color: '#0a2a66', maxW: bw - 14 }); [].concat(k[2]).forEach((t, li) => doc.text(x + 8, y + 50 + li * 9, t, { size: 7, color: '#4a5b7a', maxW: bw - 12 })); });
@@ -750,9 +807,9 @@
     const activeCount = S.fishTypes.filter(f => f.active).length;
     return `
     <div class="page-head"><div><h1>Fish types</h1><p>The fish members can choose when they start a batch. New types appear in filters, charts and reports.</p></div>
-      <div class="actions"><button class="btn btn-primary" data-action="fish-add" style="width:212px" ${S.fishTypes.length >= FISH_PALETTE.length ? 'disabled title="Up to 8 fish types"' : ''}>+&nbsp; Add fish type</button></div></div>
+      <div class="actions"><button class="btn btn-primary" data-action="fish-add" ${S.fishTypes.length >= FISH_PALETTE.length ? 'disabled title="Up to 8 fish types"' : ''}>+&nbsp; Add fish type</button></div></div>
     <section class="card" style="padding:8px 8px"><div class="table-wrap"><table class="tbl lined"><thead><tr><th>Fish type</th><th>English name</th><th>Status</th><th class="num">Batches (all time)</th><th class="num">Fish dried</th><th class="num">Share</th><th>Actions</th></tr></thead><tbody>
-      ${S.fishTypes.map((f, i) => { const s = stats.find(r => r.fish === f.name) || { batches: 0, dried: 0 }; return `<tr><td><span class="swatch" style="background:${FISH_PALETTE[i]}"></span><b>${esc(f.name)}</b></td><td>${esc(f.english || '—')}</td><td>${f.active ? '<span class="pill-on" style="min-width:0">✓ Active</span>' : '<span class="pill-off" style="min-width:0">○ Archived</span>'}</td><td class="num">${s.batches}</td><td class="num">${fmtInt(s.dried)} kg</td><td class="num">${totalDried ? Math.round(s.dried / totalDried * 100) : 0}%</td>
+      ${S.fishTypes.map((f, i) => { const s = stats.find(r => r.fish === f.name) || { batches: 0, dried: 0 }; return `<tr><td><span class="swatch" style="background:${f.color}"></span><b>${esc(f.name)}</b></td><td>${esc(f.english || '—')}</td><td>${f.active ? '<span class="pill-on" style="min-width:0">✓ Active</span>' : '<span class="pill-off" style="min-width:0">○ Archived</span>'}</td><td class="num">${s.batches}</td><td class="num">${fmtInt(s.dried)} kg</td><td class="num">${totalDried ? Math.round(s.dried / totalDried * 100) : 0}%</td>
         <td><div class="row-actions one-line"><button class="btn btn-outline" data-action="fish-edit" data-i="${i}">✎ Edit</button><button class="btn btn-outline" data-action="fish-archive" data-i="${i}">${f.active ? '⊘ Archive' : '✓ Restore'}</button>${s.batches ? '' : `<button class="btn btn-outline" data-action="fish-delete" data-i="${i}" style="color:var(--danger);border-color:var(--danger)">🗑 Delete</button>`}</div></td></tr>`; }).join('')}
     </tbody></table></div></section>
     <p class="foot-note">${activeCount} active · ${S.fishTypes.length - activeCount} archived · up to ${FISH_PALETTE.length} fish types. Archived types stay in past reports but can’t be chosen for new batches. Types already used in batches can’t be deleted.</p>`;
@@ -774,14 +831,14 @@
     const fail = m => { err.textContent = '! ' + m; err.hidden = false; form.name.classList.add('invalid'); form.name.focus(); };
     if (!name) return fail('Enter the fish type name.');
     if (S.fishTypes.some((f, i) => f.name.toLowerCase() === name.toLowerCase() && i !== o.i)) return fail('That fish type already exists.');
-    if (o.i == null) { S.fishTypes.push({ name, english, active: true }); toast(`✓ ${name} added. Members can now choose it in the app.`); }
+    if (o.i == null) { const used = S.fishTypes.map(f => f.color); S.fishTypes.push({ name, english, active: true, color: FISH_PALETTE.find(c => !used.includes(c)) || FISH_PALETTE[0] }); toast(`✓ ${name} added. Members can now choose it in the app.`); }
     else {
       const f = S.fishTypes[o.i], old = f.name;
       if (old !== name) { BATCHES.forEach(b => { if (b.fish === old) b.fish = name; }); DEVICES.forEach(d => { if (d.run && d.run.fish === old) d.run.fish = name; }); S.fishRen[old] = name; Object.keys(S.fishRen).forEach(k => { if (S.fishRen[k] === old) S.fishRen[k] = name; }); store.set('agap.fishRen', S.fishRen); }
       ['mon', 'bh', 'rep'].forEach(k => { if (S[k].fish === old) S[k].fish = name; });
       Object.assign(f, { name, english }); toast(`✓ ${name} saved.`);
     }
-    store.set('agap.fish', S.fishTypes); S.overlay = null; render();
+    store.set('agap.fish', S.fishTypes); S.overlay = null; render(); restoreFocus();
   }
 
   /* ---------------- members ---------------- */
@@ -789,8 +846,8 @@
     const a = S.acc, q = a.q.toLowerCase(), qd = q.replace(/\D/g, '');
     const list = S.members.filter(x => (!q || x.name.toLowerCase().includes(q) || (qd && x.phone.includes(qd)) || x.device.toLowerCase().includes(q)) && (a.samahan === 'all' || x.samahan === a.samahan) && (a.status === 'all' || (a.status === 'active') === x.active));
     return `
-    <div class="page-head"><div><h1>Members</h1><p>Manage cooperative members who operate the dehydrators with the AGAP mobile app.</p></div><div class="actions"><button class="btn btn-primary" data-action="acc-add" style="width:212px">+&nbsp; Add member</button></div></div>
-    <div class="filters" style="grid-template-columns:540fr 282fr 282fr;margin-bottom:32px">
+    <div class="page-head"><div><h1>Members</h1><p>Manage cooperative members who operate the dehydrators with the AGAP mobile app.</p></div><div class="actions"><button class="btn btn-primary" data-action="acc-add">+&nbsp; Add member</button></div></div>
+    <div class="filters f3">
       <div class="field"><label for="ac-q">Search members</label><div class="search-wrap"><input class="input" id="ac-q" data-input="acc-q" placeholder="Name, phone number or device" value="${esc(a.q)}"></div></div>
       <div class="field"><label for="ac-sam">Samahan</label><select class="select" id="ac-sam" data-change="acc" data-k="samahan"><option value="all">All samahan</option>${Object.keys(SAMAHAN).map(s => `<option ${a.samahan === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
       <div class="field"><label for="ac-st">Status</label><select class="select" id="ac-st" data-change="acc" data-k="status"><option value="all">All statuses</option><option value="active" ${a.status === 'active' ? 'selected' : ''}>Active</option><option value="disabled" ${a.status === 'disabled' ? 'selected' : ''}>Disabled</option></select></div>
@@ -814,7 +871,7 @@
         <div class="field"><label for="am-phone">Phone number</label><input class="input" id="am-phone" name="phone" type="tel" inputmode="tel" value="${esc(fmtPhone(x.phone))}" placeholder="0917 123 4567" required></div>
         <div class="field"><label for="am-sam">Samahan</label><select class="select" id="am-sam" name="samahan" data-change="member-sam">${Object.keys(SAMAHAN).map(s => `<option ${x.samahan === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
         <div class="field"><label for="am-dev">Assigned device</label><select class="select" id="am-dev" name="device">${deviceOptions(x.samahan, x.device)}</select></div>
-        ${edit ? '' : `<div class="field full"><label for="am-pw">Temporary password</label><input class="input" id="am-pw" name="pw" type="text" value="${esc(DEMO_PASSWORD)}" required><span class="hint">Use at least 12 characters. It will be sent to the member by SMS.</span></div>`}
+        ${edit ? '' : `<div class="field full"><label for="am-pw">Temporary password</label><input class="input" id="am-pw" name="pw" type="text" value="${genPw()}" required autocomplete="off"><span class="hint">A unique password was generated. It will be sent to the member by SMS. Members change it when they first sign in.</span></div>`}
         <p class="field-error full" id="am-err" role="alert" hidden></p>
       </div>
       <div class="actions ${edit ? 'three' : ''}"><button type="button" class="btn btn-outline" data-action="close-overlay">×&nbsp; Cancel</button>${edit ? `<button type="button" class="btn btn-outline" data-action="acc-delete" data-i="${o.i}" style="color:var(--danger);border-color:var(--danger)">🗑&nbsp; Delete</button>` : ''}<button type="submit" class="btn btn-primary" id="am-save">✓&nbsp; Save member</button></div>
@@ -840,7 +897,7 @@
     setTimeout(() => {
       if (o.i == null) { S.members.push(Object.assign(v, { active: true, last: 'Never' })); toast(`✓ ${v.name} added. Sign-in details were sent to ${fmtPhone(v.phone)}.`); }
       else { Object.assign(S.members[o.i], v); toast(`✓ Changes to ${v.name} saved.`); }
-      saveMembers(); S.overlay = null; render();
+      saveMembers(); S.overlay = null; render(); restoreFocus();
     }, 700);
   }
 
@@ -848,7 +905,7 @@
   function pageProfile() {
     const u = S.admin;
     return `<div class="page-head"><div><h1>My profile</h1><p>Keep the admin account details up to date.</p></div></div>
-    <div class="grid-2" style="grid-template-columns:1fr 1fr;gap:24px">
+    <div class="grid-half" style="gap:24px">
       <section class="card" style="padding:24px"><h2 style="margin-bottom:28px">Account details</h2>
         <form data-submit="profile" novalidate style="display:flex;flex-direction:column;gap:16px">
           <div class="field"><label for="pf-name">Full name</label><input class="input" id="pf-name" name="name" value="${esc(u.name)}" required></div>
@@ -882,11 +939,11 @@
     else if (o.type === 'fish') h = fishModal(o);
     else if (o.type === 'fish-delete') { const f = S.fishTypes[o.i]; h = confirmModal(`Delete ${f.name}?`, 'This fish type has no batches yet, so it can be removed completely.', '🗑&nbsp; Delete', 'fish-delete-yes', `data-i="${o.i}"`, true); }
     else if (o.type === 'signout') h = confirmModal('Sign out of AGAP Web?', 'You will need to sign in again to view devices, batches, and reports.', '→&nbsp; Sign out', 'signout');
-    else if (o.type === 'toggle') { const a = S.members[o.i], first = a.name.split(' ')[0];
-      h = a.active ? confirmModal(`Disable ${a.name}?`, `${first} will no longer be able to sign in to the AGAP mobile app. Batch records will be kept.`, '⊘&nbsp; Disable', 'acc-toggle-yes', `data-i="${o.i}"`, true)
+    else if (o.type === 'toggle') { const a = S.members[o.i], first = a.name.split(' ')[0], run = runningBatches().find(b => b.by === a.name);
+      h = a.active ? confirmModal(`Disable ${a.name}?`, `${first} will no longer be able to sign in to the AGAP mobile app. Batch records will be kept.` + (run ? ` ${first} is running batch ${run.id} on ${run.device}; it keeps drying, but ${first} won’t get its alerts in the app.` : ''), '⊘&nbsp; Disable', 'acc-toggle-yes', `data-i="${o.i}"`, true)
         : confirmModal(`Enable ${a.name}?`, `${first} will be able to sign in to the AGAP mobile app again.`, '✓&nbsp; Enable', 'acc-toggle-yes', `data-i="${o.i}"`); }
     else if (o.type === 'reset') { const a = S.members[o.i]; h = confirmModal(`Reset ${a.name.split(' ')[0]}’s password?`, `A temporary password will be sent by SMS to ${fmtPhone(a.phone)}.`, '⟳&nbsp; Send by SMS', 'acc-reset-yes', `data-i="${o.i}"`); }
-    else if (o.type === 'delete') { const a = S.members[o.i]; h = confirmModal(`Delete ${a.name}?`, 'This permanently removes the member’s app access. Batch records and their operator names will be kept.', '🗑&nbsp; Delete', 'acc-delete-yes', `data-i="${o.i}"`, true); }
+    else if (o.type === 'delete') { const a = S.members[o.i], run = runningBatches().find(b => b.by === a.name); h = run ? confirmModal(`${a.name} can’t be deleted right now`, `${a.name.split(' ')[0]} is running batch ${run.id} on ${run.device}. Wait for the batch to finish, or disable the member instead.`, '', '', '', false, true) : confirmModal(`Delete ${a.name}?`, 'This permanently removes the member’s app access. Batch records and their operator names will be kept.', '🗑&nbsp; Delete', 'acc-delete-yes', `data-i="${o.i}"`, true); }
     else if (o.type === 'mnav') h = `<div class="backdrop" style="z-index:70" data-action="close-overlay"></div><nav class="mnav" aria-label="Menu"><div class="head"><b>AGAP Web</b><button class="icon-btn" style="background:var(--blue);color:#fff;border:0" data-action="close-overlay" aria-label="Close menu">×</button></div>
       ${[['dashboard', '▦ Dashboard'], ['devices', '▣ Devices'], ['monitoring', '↻ Batch Monitoring'], ['reports', '▤ Reports'], ['fish', '◔ Fish types'], ['members', '♙ Members']].map(([k, l]) => `<a href="#/${k}" data-action="close-overlay-nav" class="${parseHash().parts[0] === k ? 'active' : ''}">${l}</a>`).join('')}
       <div class="bottom"><a href="#/profile" data-action="close-overlay-nav">♙ My profile</a><button class="m" data-action="signout-ask">→ Sign out</button></div></nav>`;
@@ -894,21 +951,32 @@
     const f = host.querySelector('input, button.btn-primary, [data-action="close-overlay"].icon-btn');
     if (f) setTimeout(() => f.focus(), 30);
   }
-  function openOverlay(o) { S.overlay = o; S.pop = null; closePopovers(); renderOverlay(); }
+  let returnFocus = null;
+  function openOverlay(o) { returnFocus = document.activeElement; S.overlay = o; S.pop = null; closePopovers(); renderOverlay(); }
   function closeOverlay() {
     const wasDevice = S.overlay && S.overlay.type === 'device';
     S.overlay = null; renderOverlay();
     if (wasDevice && /open=/.test(location.hash)) history.replaceState(null, '', '#/devices');
+    restoreFocus();
+  }
+  function restoreFocus() {
+    const el = returnFocus; returnFocus = null;
+    if (el && document.contains(el)) el.focus();
+    else if (el && el.dataset && el.dataset.action) { const same = document.querySelector(`[data-action="${el.dataset.action}"]${el.dataset.i ? `[data-i="${el.dataset.i}"]` : ''}${el.dataset.id ? `[data-id="${el.dataset.id}"]` : ''}`); if (same) same.focus(); }
   }
   function closePopovers() { const p = document.querySelectorAll('.popover'); p.forEach(x => x.remove()); document.querySelectorAll('[data-pop]').forEach(b => b.setAttribute('aria-expanded', 'false')); }
 
-  /* ---------------- tooltip ---------------- */
-  let tipEl;
-  function showTip(e, html) { if (!tipEl) { tipEl = document.createElement('div'); tipEl.className = 'tip'; document.body.appendChild(tipEl); } tipEl.innerHTML = html; tipEl.hidden = false; moveTip(e); }
-  function moveTip(e) { if (!tipEl || tipEl.hidden) return; const w = tipEl.offsetWidth; let x = e.clientX + 14; if (x + w > innerWidth - 8) x = e.clientX - w - 14; tipEl.style.left = x + 'px'; tipEl.style.top = (e.clientY - 44) + 'px'; }
+  /* ---------------- tooltip (mouse, tap and keyboard) ---------------- */
+  let tipEl, tipTimer;
+  function placeTip(x, y) { const w = tipEl.offsetWidth; let left = x + 14; if (left + w > innerWidth - 8) left = Math.max(8, x - w - 14); tipEl.style.left = left + 'px'; tipEl.style.top = Math.max(8, y - 48) + 'px'; }
+  function showTip(x, y, raw) { if (!tipEl) { tipEl = document.createElement('div'); tipEl.className = 'tip'; tipEl.setAttribute('role', 'tooltip'); document.body.appendChild(tipEl); } tipEl.innerHTML = safeTip(raw); tipEl.hidden = false; placeTip(x, y); }
   function hideTip() { if (tipEl) tipEl.hidden = true; }
-  document.addEventListener('mouseover', e => { const t = e.target.closest('[data-tip]'); if (t) showTip(e, t.getAttribute('data-tip')); else hideTip(); });
-  document.addEventListener('mousemove', moveTip);
+  const tipAt = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top]; };
+  document.addEventListener('mouseover', e => { const t = e.target.closest('[data-tip]'); if (t) showTip(e.clientX, e.clientY, t.getAttribute('data-tip')); else hideTip(); });
+  document.addEventListener('mousemove', e => { if (tipEl && !tipEl.hidden && e.target.closest('[data-tip]')) placeTip(e.clientX, e.clientY); });
+  document.addEventListener('focusin', e => { const t = e.target.closest && e.target.closest('[data-tip]'); if (t) { const [x, y] = tipAt(t); showTip(x, y, t.getAttribute('data-tip')); } else hideTip(); });
+  document.addEventListener('focusout', hideTip);
+  document.addEventListener('touchstart', e => { const t = e.target.closest('[data-tip]'); if (!t) return; const [x, y] = tipAt(t); showTip(x, y, t.getAttribute('data-tip')); clearTimeout(tipTimer); tipTimer = setTimeout(hideTip, 3000); }, { passive: true });
 
   /* ---------------- events ---------------- */
   document.addEventListener('click', e => {
@@ -931,9 +999,9 @@
       case 'dev-view': S.dev.view = d.v; render(); break;
       case 'dev-page': S.dev.page += +d.d; render(); break;
       case 'dev-clear': Object.assign(S.dev, { q: '', status: 'all', samahan: 'all', page: 1 }); render(); break;
-      case 'dev-refresh': S.dev.loading = true; render(); setTimeout(() => { S.dev.loading = false; render(); toast('✓ Devices refreshed · updated just now'); }, 900); break;
+      case 'dev-refresh': S.dev.loading = true; render(); setTimeout(() => { S.dev.loading = false; render(); toast('✓ Device list refreshed (demo data)'); }, 900); break;
       case 'dev-tile': S.dev.status = d.v; S.dev.page = 1; history.replaceState(null, '', '#/devices'); render(); break;
-      case 'mon-refresh': S.mon.loading = true; render(); setTimeout(() => { S.mon.loading = false; render(); toast('✓ Live readings updated'); }, 800); break;
+      case 'mon-refresh': S.mon.loading = true; render(); setTimeout(() => { S.mon.loading = false; render(); toast('✓ Readings refreshed (demo data)'); }, 800); break;
       case 'bh-clear': Object.assign(S.bh, { q: '', range: 'all', samahan: 'all', device: 'all', operator: 'all', fish: 'all', power: 'all', status: 'all', page: 1 }); history.replaceState(null, '', '#/reports'); render(); break;
       case 'bh-sort': if (S.bh.sort === d.k) S.bh.dir *= -1; else { S.bh.sort = d.k; S.bh.dir = (d.k === 'date' || d.k === 'id') ? -1 : 1; } S.bh.page = 1; render(); break;
       case 'bh-page': S.bh.page += +d.d; render(); break;
@@ -944,30 +1012,39 @@
       case 'rep-type': S.rep.type = d.v; render(); break;
       case 'rep-fmt': S.rep.fmt = d.v; render(); break;
       case 'rep-generate': S.rep.showAll = false; startGenerate(); break;
-      case 'rep-download': downloadReport(S.rep, d.fmt); break;
+      case 'rep-download': downloadReport(S.lastReport || S.rep, d.fmt); break;
       case 'recent-download': { const x = RECENT_REPORTS[+d.i]; downloadReport(Object.assign({}, S.rep, { type: x.type, range: x.range, samahan: 'all', device: 'all', operator: 'all', fish: 'all', power: 'all' }), x.fmt); break; }
       case 'rep-showall': S.rep.showAll = !S.rep.showAll; render(); break;
       case 'rep-print': window.print(); break;
-      case 'fish-metric': S.fish.metric = d.v; refreshFish(); break;
-      case 'fish-table': S.fish.table = !S.fish.table; refreshFish(); break;
+      case 'fish-metric': S.fish.metric = d.v; render(); break;
+      case 'fish-table': S.fish.table = !S.fish.table; render(); break;
       case 'fish-add': openOverlay({ type: 'fish', i: null }); break;
       case 'fish-edit': openOverlay({ type: 'fish', i: +d.i }); break;
       case 'fish-archive': { const f = S.fishTypes[+d.i]; f.active = !f.active; store.set('agap.fish', S.fishTypes); render(); toast(f.active ? `✓ ${f.name} restored.` : `✓ ${f.name} archived. It stays in past reports.`); break; }
       case 'fish-delete': openOverlay({ type: 'fish-delete', i: +d.i }); break;
-      case 'fish-delete-yes': { const f = S.fishTypes.splice(+d.i, 1)[0]; store.set('agap.fish', S.fishTypes); S.overlay = null; render(); toast(`✓ ${f.name} deleted.`); break; }
+      case 'fish-delete-yes': { const f = S.fishTypes.splice(+d.i, 1)[0]; store.set('agap.fish', S.fishTypes); S.overlay = null; render(); restoreFocus(); toast(`✓ ${f.name} deleted.`); break; }
       case 'acc-add': openOverlay({ type: 'member', i: null }); break;
       case 'acc-edit': openOverlay({ type: 'member', i: +d.i }); break;
       case 'acc-toggle': openOverlay({ type: 'toggle', i: +d.i }); break;
       case 'acc-reset': openOverlay({ type: 'reset', i: +d.i }); break;
       case 'acc-delete': openOverlay({ type: 'delete', i: +d.i }); break;
-      case 'acc-toggle-yes': { const x = S.members[+d.i]; x.active = !x.active; saveMembers(); S.overlay = null; render(); toast(x.active ? `✓ ${x.name} can sign in again.` : `✓ ${x.name} has been disabled.`); break; }
-      case 'acc-reset-yes': { const x = S.members[+d.i]; S.overlay = null; render(); toast(`✓ Temporary password sent by SMS to ${fmtPhone(x.phone)}.`); break; }
-      case 'acc-delete-yes': { const x = S.members.splice(+d.i, 1)[0]; saveMembers(); S.overlay = null; render(); toast(`✓ ${x.name} has been deleted.`); break; }
+      case 'acc-toggle-yes': { const x = S.members[+d.i]; x.active = !x.active; saveMembers(); S.overlay = null; render(); restoreFocus(); toast(x.active ? `✓ ${x.name} can sign in again.` : `✓ ${x.name} has been disabled.`); break; }
+      case 'acc-reset-yes': { const x = S.members[+d.i]; S.overlay = null; render(); restoreFocus(); toast(`✓ Temporary password sent by SMS to ${fmtPhone(x.phone)}.`); break; }
+      case 'acc-delete-yes': { const x = S.members.splice(+d.i, 1)[0]; saveMembers(); S.overlay = null; render(); restoreFocus(); toast(`✓ ${x.name} has been deleted.`); break; }
     }
   });
 
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { if (S.overlay) closeOverlay(); else if (S.pop) { S.pop = null; closePopovers(); } }
+    if (e.key === 'Tab' && S.overlay) {
+      const box = $('#overlay .modal, #overlay .drawer, #overlay .mnav'); if (!box) return;
+      const f = Array.from(box.querySelectorAll('a[href], button:not([disabled]), input, select, textarea, [tabindex="0"]')).filter(x => x.offsetParent !== null);
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (!box.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr[data-action]')) { e.preventDefault(); e.target.click(); }
   });
 
@@ -990,12 +1067,12 @@
     const t = e.target, k = t.dataset.change; if (!k) return;
     if (k === 'dev-status') { S.dev.status = t.value; S.dev.page = 1; history.replaceState(null, '', '#/devices'); }
     else if (k === 'dev-samahan') { S.dev.samahan = t.value; S.dev.page = 1; }
-    else if (k === 'bh') { S.bh[t.dataset.k] = t.value; S.bh.page = 1; history.replaceState(null, '', '#/reports'); }
+    else if (k === 'bh') { S.bh[t.dataset.k] = t.value; fixCascade(S.bh, t.dataset.k); S.bh.page = 1; history.replaceState(null, '', '#/reports'); }
     else if (k === 'mon') S.mon[t.dataset.k] = t.value;
-    else if (k === 'rep') { S.rep[t.dataset.k] = t.value; return; }
+    else if (k === 'rep') { S.rep[t.dataset.k] = t.value; fixCascade(S.rep, t.dataset.k); }
     else if (k === 'acc') S.acc[t.dataset.k] = t.value;
     else if (k === 'member-sam') { const dv = $('#am-dev'); if (dv) dv.innerHTML = deviceOptions(t.value, ''); return; }
-    else if (k === 'fish-samahan') { S.fish.samahan = t.value; refreshFish(); const el = document.getElementById(t.id); if (el) el.focus(); return; }
+    else if (k === 'fish-samahan') { S.fish.samahan = t.value; render(); const el = document.getElementById(t.id); if (el) el.focus(); return; }
     render();
   });
 
@@ -1004,8 +1081,19 @@
     e.preventDefault();
     if (k === 'login') doLogin(f);
     else if (k === 'forgot') {
-      if (!f.id.value.trim()) { const er = $('#fp-err'); er.textContent = '! Enter your username or phone number.'; er.hidden = false; return; }
-      go('#/reset-sent');
+      const id = f.id.value.trim();
+      if (!id) { const er = $('#fp-err'); er.textContent = '! Enter your username or phone number.'; er.hidden = false; return; }
+      S.reset = { ok: id.toLowerCase() === S.admin.username.toLowerCase() || normPhone(id) === S.admin.phone, code: String(100000 + Math.floor(Math.random() * 900000)), tries: 0 };
+      go('#/reset');
+    }
+    else if (k === 'reset') {
+      const er = $('#rs-err'), fail = m => { er.textContent = '! ' + m; er.hidden = false; };
+      if (!S.reset.ok || f.code.value.trim() !== S.reset.code) { S.reset.tries++; if (S.reset.tries >= 5) { S.reset = null; go('#/forgot'); toast('Too many wrong codes. Request a new code.'); return; } return fail('That code is incorrect or has expired.'); }
+      if (f.nw.value.length < 12) return fail('New password must be at least 12 characters.');
+      if (f.nw.value !== f.conf.value) return fail('The new passwords don’t match.');
+      S.password = f.nw.value; store.set('agap.password', S.password); S.reset = null;
+      Object.assign(S.login, { pw: '', error: '', notice: 'Password updated. Sign in with your new password.', lockedUntil: 0, attempts: 0 }); local.set('agap.lock', 0);
+      go('#/login');
     }
     else if (k === 'member') saveMember(f);
     else if (k === 'fish') saveFish(f);
@@ -1029,6 +1117,21 @@
       f.reset(); er.hidden = true; toast('✓ Your password has been updated.');
     }
   });
+
+  const IDLE_MS = 15 * 60 * 1000;
+  function expireIfIdle() {
+    if (S.session && Date.now() - (S.session.last || S.session.at) > IDLE_MS) {
+      S.session = null; S.overlay = null; S.pop = null; store.del('agap.session'); renderOverlay(); location.hash = '#/expired';
+    }
+  }
+  let lastTouch = 0;
+  ['click', 'keydown', 'scroll', 'touchstart'].forEach(ev => document.addEventListener(ev, () => {
+    if (!S.session || Date.now() - lastTouch < 15000) return;
+    expireIfIdle(); if (!S.session) return;
+    lastTouch = Date.now(); S.session.last = lastTouch; store.set('agap.session', S.session);
+  }, { passive: true, capture: true }));
+  setInterval(expireIfIdle, 30000);
+  expireIfIdle();
 
   window.addEventListener('hashchange', () => { S.pop = null; if (S.overlay && S.overlay.type !== 'device') S.overlay = null; else if (S.overlay && !/open=/.test(location.hash)) S.overlay = null; render(); });
   render();
