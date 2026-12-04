@@ -126,6 +126,18 @@ const BATCHES = (function build() {
   after.forEach((b, i) => { b.id = 'B-' + (1049 + i); });
   const all = before.concat(FIXED_BATCHES.map(b => Object.assign({}, b)), after);
   all.forEach(b => { const dev = DEVICES.find(x => x.id === b.device); b.samahan = dev.samahan; b.power = dev.power; b.by = OPERATOR_BY_DEVICE[b.device]; });
+  /* Where the batch was started. Batches started on the machine's touchscreen (Raspberry Pi) have no
+     member account, so the device stands in for the operator. About 1 in 4 past batches, plus 2 running now. */
+  let seed2 = 23;
+  const rnd2 = () => (seed2 = (seed2 * 9301 + 49297) % 233280) / 233280;
+  const fixedIds = new Set(FIXED_BATCHES.map(b => b.id));
+  const MACHINE_RUNNING = ['AGAP-004', 'AGAP-013'];
+  all.forEach(b => {
+    const machine = b.status === 'Running' ? MACHINE_RUNNING.includes(b.device) : (!fixedIds.has(b.id) && rnd2() < 0.335);
+    b.src = machine ? 'machine' : 'app';
+    b.member = machine ? null : b.by;
+    if (machine) b.by = b.device + ' (touchscreen)';
+  });
   all.sort((a, b) => tkey(a) < tkey(b) ? 1 : tkey(a) > tkey(b) ? -1 : (a.id < b.id ? 1 : -1));
   DEVICES.forEach(x => { if (x.run) x.run.id = all.find(b => b.device === x.id && b.status === 'Running').id; });
   return all;

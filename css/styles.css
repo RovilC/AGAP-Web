@@ -732,3 +732,11 @@ a.kpi:hover, button.kpi:hover { border-color: #a9c6ec; box-shadow: 0 4px 12px rg
 .report-note { color: var(--text-2); font-size: 13px; margin-top: 6px; }
 [data-tip]:focus-visible { outline: 3px solid #7fb0ff; outline-offset: 2px; }
 .tip { max-width: 280px; white-space: normal; }
+
+/* ===== Batch source (phone app vs machine touchscreen) ===== */
+.src-tag { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.src-tag.app { background: var(--light-blue); color: var(--blue); }
+.src-tag.machine { background: #eef1f5; color: #3d4b63; }
+.machine-row td { background: #f7f9fc; }
+.tbl.nowrap td.wrap { white-space: normal; min-width: 96px; max-width: 150px; }
+.tbl.nowrap td, .tbl.nowrap th { padding-left: 9px; padding-right: 9px; }

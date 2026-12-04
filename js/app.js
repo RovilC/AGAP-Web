@@ -39,6 +39,8 @@
   const normPhone = v => { let d = String(v || '').replace(/[^\d+]/g, ''); if (d.startsWith('+63')) d = '0' + d.slice(3); else if (d.startsWith('63') && d.length === 12) d = '0' + d.slice(2); return d; };
   const validPhone = v => /^09\d{9}$/.test(v);
   const fmtPhone = p => (p && p.length === 11 ? p.slice(0, 4) + ' ' + p.slice(4, 7) + ' ' + p.slice(7) : p || '');
+  const SRC_LABEL = { app: 'Phone app', machine: 'Machine' };
+  const srcCell = b => b.src === 'machine' ? '<span class="src-tag machine">Machine</span>' : '<span class="src-tag app">Phone app</span>';
   const statusIcon = s => ({ Running: '↻', Completed: '✓', Stopped: '■' }[s] || '');
   const store = {
     get(k) { try { return JSON.parse(sessionStorage.getItem(k)); } catch (e) { return null; } },
@@ -78,8 +80,8 @@
     pop: null,            // 'notif' | 'menu' | null
     overlay: null,        // { type, ... }
     dev: { q: '', status: 'all', samahan: 'all', view: 'cards', page: 1, loading: false },
-    bh: { q: '', range: 'all', samahan: 'all', device: 'all', operator: 'all', fish: 'all', power: 'all', status: 'all', sort: 'id', dir: -1, page: 1 },
-    rep: { type: 'monthly', range: 'nov', from: '2026-11-01', to: TODAY, samahan: 'all', device: 'all', operator: 'all', fish: 'all', power: 'all', fmt: 'pdf', generating: false, progress: 0, showAll: false },
+    bh: { q: '', range: 'all', samahan: 'all', device: 'all', operator: 'all', src: 'all', fish: 'all', power: 'all', status: 'all', sort: 'id', dir: -1, page: 1 },
+    rep: { type: 'monthly', range: 'nov', from: '2026-11-01', to: TODAY, samahan: 'all', device: 'all', operator: 'all', src: 'all', fish: 'all', power: 'all', fmt: 'pdf', generating: false, progress: 0, showAll: false },
     mon: { q: '', samahan: 'all', fish: 'all', loading: false },
     fishTypes: (store.get('agap.fish') || FISH_TYPES.map(f => Object.assign({}, f))).map((f, i) => Object.assign({ color: FISH_PALETTE[i % FISH_PALETTE.length] }, f)),
     fishRen: store.get('agap.fishRen') || {},
@@ -120,7 +122,7 @@
     if (page === 'devices' && query.status) { S.dev.status = query.status; S.dev.page = 1; }
     if (page === 'reports' && !parts[1] && !query.tab) {
       const linked = query.device || query.status || query.range;
-      if (linked) { Object.assign(S.bh, { q: '', range: query.range || 'all', samahan: 'all', device: query.device || 'all', operator: 'all', fish: 'all', power: 'all', status: query.status || 'all', page: 1 }); S.bh.fromLink = true; }
+      if (linked) { Object.assign(S.bh, { q: '', range: query.range || 'all', samahan: 'all', device: query.device || 'all', operator: 'all', src: 'all', fish: 'all', power: 'all', status: query.status || 'all', page: 1 }); S.bh.fromLink = true; }
       else if (S.bh.fromLink && lastRoute && !lastRoute.startsWith('reports')) { Object.assign(S.bh, { range: 'all', device: 'all', status: 'all', page: 1 }); S.bh.fromLink = false; }
     }
     if (page === 'devices' && query.open) S.overlay = { type: 'device', id: query.open };
@@ -456,7 +458,7 @@
       const b = d.run;
       mid = `<div class="cur-batch"><h3>Current batch · <span class="bno">${b.id}</span></h3><p style="color:var(--text-2)">${esc(b.fish)} · ${b.start} kg start weight · started ${b.started}${b.long ? ' · running longer than usual' : ''}</p>
         <div class="readings"><div><small>Temperature</small><b>${b.temp} °C</b></div><div><small>Humidity</small><b>${b.hum}%</b></div><div><small>Time left</small><b>${b.left}</b></div></div>
-        <div class="progress" role="progressbar" aria-valuenow="${b.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${b.pct}%"></i></div><p style="color:var(--text-2);margin-top:12px">${b.pct}% complete · Operator: ${esc(OPERATOR_BY_DEVICE[d.id] || '—')}</p></div>`;
+        <div class="progress" role="progressbar" aria-valuenow="${b.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${b.pct}%"></i></div><p style="color:var(--text-2);margin-top:12px">${b.pct}% complete · Operator: ${esc((BATCHES.find(x => x.id === b.id) || {}).by || '—')}</p></div>`;
     } else if (!d.on) {
       mid = `<div class="cur-batch" style="background:var(--red-bg)"><h3>No live batch data</h3><p style="color:var(--text-2)">The device has been offline for ${d.offlineFor || 'a while'}. Last-known readings may be out of date.</p><p style="margin-top:12px;font-weight:700">Contact the association to check connectivity.</p></div>`;
     } else mid = `<div class="cur-batch" style="background:var(--green-bg)"><h3>ON · no batch running</h3><p style="color:var(--text-2)">The device is online and ready. Batches are started by the samahan operator.</p></div>`;
@@ -500,7 +502,7 @@
     ${S.mon.loading ? `<div class="card empty"><span class="spinner dark"></span><b style="margin-top:12px">Getting the latest readings…</b></div>` : list.length ? `<div class="mon-grid">${list.map(b => { const L = b.live, cur = +(b.start - b.start * 0.6 * L.pct / 100).toFixed(1); return `
       <button class="mon-card ${L.long ? 'warn' : ''}" data-action="open-batch" data-id="${b.id}">
         <span class="top"><span class="bno big">${b.id}</span><span class="status running">↻ Running</span></span>
-        <span class="who">${esc(b.fish)} · ${b.device} · ${esc(b.samahan)}</span><span class="muted">Operator: ${esc(b.by)} · started ${L.started}</span>
+        <span class="who">${esc(b.fish)} · ${b.device} · ${esc(b.samahan)}</span><span class="muted">${b.src === 'machine' ? 'Started on the machine (no account)' : 'Operator: ' + esc(b.by)} · started ${L.started}</span>
         <span class="progress big"><i style="width:${L.pct}%"></i></span>
         <span class="mon-pct"><b>${L.pct}%</b><span>${L.left} left</span></span>
         <span class="readings"><span><small>Weight</small><b>${b.start} → ${cur} kg</b></span><span><small>Temp.</small><b>${L.temp} °C</b></span><span><small>Humidity</small><b>${L.hum}%</b></span></span>
@@ -525,8 +527,8 @@
     const endTxt = b.status === 'Running' ? 'In progress' : b.status === 'Stopped' ? '■ Stopped' : '✓ Finished';
     return {
       readings,
-      note: x.note || (b.status === 'Running' ? '“Drying is in progress. Trays were checked before starting.”' : b.status === 'Stopped' ? '“Stopped early by the operator. Batch needs review.”' : '“Batch finished normally. Fish dried evenly and final weight was recorded.”'),
-      noteBy: b.by, noteMeta: b.samahan + ' · ' + fmtNice(b.date),
+      note: x.note || (b.src === 'machine' ? '“No notes. This batch was started on the machine’s touchscreen, so no member account is linked to it.”' : b.status === 'Running' ? '“Drying is in progress. Trays were checked before starting.”' : b.status === 'Stopped' ? '“Stopped early by the operator. Batch needs review.”' : '“Batch finished normally. Fish dried evenly and final weight was recorded.”'),
+      noteBy: b.src === 'machine' ? 'No operator account' : b.by, noteMeta: b.src === 'machine' ? 'Started on the ' + b.device + ' touchscreen · ' + fmtNice(b.date) : b.samahan + ' · ' + fmtNice(b.date),
       timeline: x.timeline || [['✓ Started', b.time + ' · ' + b.power], ['✓ Drying monitored', 'Readings every hour'], ['ϟ Power source', b.power], [b.status === 'Running' ? '↻ Running' : endTxt, b.status === 'Running' ? b.live.pct + '% · ' + b.live.left + ' left' : 'after ' + b.dur]]
     };
   }
@@ -552,7 +554,7 @@
     const tiles = [['Start weight', kg(b.start), 'kg'], [running ? 'Current weight' : 'Final weight', kg(final), running ? 'kg · latest reading' : 'kg'], ['Weight reduced', reduced, running ? '% so far' : '%'], ['Duration', b.dur, running ? 'elapsed · ' + b.live.left + ' left' : 'total drying time'], ['Avg. temperature', b.temp, '°C']];
     return `
     <a class="btn btn-outline back-link no-print" href="${running ? '#/monitoring' : '#/reports'}">←&nbsp; ${running ? 'Batch Monitoring' : 'Batch history'}</a>
-    <div class="page-head"><div><h1>Batch <span class="bno">${b.id}</span>${running ? ' <span class="live-pill">● LIVE</span>' : ''}</h1><p>${esc(b.fish)} · ${esc(b.samahan)} · ${b.device} · ${fmtNice(b.date)}, ${b.time} · Operator: <b>${esc(b.by)}</b></p></div>
+    <div class="page-head"><div><h1>Batch <span class="bno">${b.id}</span>${running ? ' <span class="live-pill">● LIVE</span>' : ''}</h1><p>${esc(b.fish)} · ${esc(b.samahan)} · ${b.device} · ${fmtNice(b.date)}, ${b.time} · Operator: <b>${esc(b.by)}</b> · Started from: ${srcCell(b)}</p></div>
       <div class="actions" style="align-items:center"><span class="status strong ${running ? 'running' : ''}">${statusIcon(b.status)} ${b.status}</span><button class="btn btn-primary no-print" data-action="export-batch" data-id="${b.id}">↓&nbsp; Export this batch (CSV)</button></div></div>
     <div class="kpis five-sm">${tiles.map(t => `<div class="kpi"><span class="k-label">${t[0]}</span><span class="k-value">${t[1]}</span><span class="k-sub">${t[2]}</span></div>`).join('')}</div>
     <div class="grid-detail">
@@ -569,12 +571,13 @@
   };
   WEEKS.forEach(w => { RANGES[w.key] = [w.label + (w.key === 'wk0' ? ' (this week)' : ''), w.from, w.to]; });
   const REPORT_TYPES = { weekly: ['▥ Weekly', 'One week at a time, Monday to Sunday', WEEKS.map(w => w.key)], monthly: ['▦ Monthly', 'Month overview', ['nov', 'oct']], yearly: ['▤ Yearly', 'Annual overview', ['y2026']], custom: ['☷ Custom range', 'Pick start and end dates', []] };
-  const OPERATORS = sam => Array.from(new Set(BATCHES.filter(b => !sam || sam === 'all' || b.samahan === sam).map(b => b.by))).sort();
+  const OPERATORS = sam => Array.from(new Set(BATCHES.filter(b => b.src === 'app' && (!sam || sam === 'all' || b.samahan === sam)).map(b => b.by))).sort();
   const opt = (v, cur, label) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(label || v)}</option>`;
   const filterSelects = (f, prefix, kind) => `
       <div class="field"><label for="${prefix}-sam">Samahan</label><select class="select" id="${prefix}-sam" data-change="${kind}" data-k="samahan">${opt('all', f.samahan, 'All samahan')}${Object.keys(SAMAHAN).map(s => opt(s, f.samahan)).join('')}</select></div>
       <div class="field"><label for="${prefix}-dev">Device</label><select class="select" id="${prefix}-dev" data-change="${kind}" data-k="device">${opt('all', f.device, f.samahan === 'all' ? 'All devices' : 'All ' + f.samahan + ' devices')}${DEVICES.filter(d => f.samahan === 'all' || d.samahan === f.samahan).map(d => opt(d.id, f.device)).join('')}</select></div>
       <div class="field"><label for="${prefix}-op">Operator</label><select class="select" id="${prefix}-op" data-change="${kind}" data-k="operator">${opt('all', f.operator, 'All operators')}${OPERATORS(f.samahan).map(o => opt(o, f.operator)).join('')}</select></div>
+      <div class="field"><label for="${prefix}-src">Started from</label><select class="select" id="${prefix}-src" data-change="${kind}" data-k="src">${opt('all', f.src, 'Phone app and machine')}${opt('app', f.src, 'Phone app (member account)')}${opt('machine', f.src, 'Machine touchscreen (no account)')}</select></div>
       <div class="field"><label for="${prefix}-fish">Fish type</label><select class="select" id="${prefix}-fish" data-change="${kind}" data-k="fish">${opt('all', f.fish, 'All fish types')}${S.fishTypes.map(x => opt(x.name, f.fish)).join('')}</select></div>
       <div class="field"><label for="${prefix}-pow">Power source</label><select class="select" id="${prefix}-pow" data-change="${kind}" data-k="power">${opt('all', f.power, 'All power sources')}${['Electric', 'Biomass', 'Solar'].map(x => opt(x, f.power)).join('')}</select></div>`;
   /* keep Device and Operator consistent with the chosen samahan (and samahan with a chosen device) */
@@ -584,8 +587,10 @@
       if (f.operator !== 'all' && !OPERATORS(f.samahan).includes(f.operator)) f.operator = 'all';
     }
     if (changed === 'device' && f.device !== 'all') f.samahan = DEVICES.find(d => d.id === f.device).samahan;
+    if (changed === 'operator' && f.operator !== 'all' && f.src === 'machine') f.src = 'all';
+    if (changed === 'src' && f.src === 'machine') f.operator = 'all';
   }
-  const matches = (b, f) => (f.samahan === 'all' || b.samahan === f.samahan) && (f.device === 'all' || b.device === f.device) && (f.operator === 'all' || b.by === f.operator) && (f.fish === 'all' || b.fish === f.fish) && (f.power === 'all' || b.power === f.power);
+  const matches = (b, f) => (f.samahan === 'all' || b.samahan === f.samahan) && (f.device === 'all' || b.device === f.device) && (f.operator === 'all' || b.by === f.operator) && (!f.src || f.src === 'all' || b.src === f.src) && (f.fish === 'all' || b.fish === f.fish) && (f.power === 'all' || b.power === f.power);
 
   function historyList() {
     const f = S.bh, q = f.q.toLowerCase(), r = RANGES[f.range];
@@ -602,8 +607,8 @@
     const f = S.bh, list = historyList(), per = 10, pages = Math.max(1, Math.ceil(list.length / per));
     if (f.page > pages) f.page = pages;
     const shown = list.slice((f.page - 1) * per, f.page * per);
-    const cols = [['id', 'Batch no.'], ['date', 'Date'], ['samahan', 'Samahan'], ['device', 'Device'], ['by', 'Operator'], ['fish', 'Fish type'], ['start', 'Start kg'], ['final', 'Final kg'], ['dur', 'Duration'], ['status', 'Status']];
-    const active = f.q || f.range !== 'all' || ['samahan', 'device', 'operator', 'fish', 'power', 'status'].some(k => f[k] !== 'all');
+    const cols = [['id', 'Batch no.'], ['date', 'Date'], ['samahan', 'Samahan'], ['device', 'Device'], ['by', 'Operator'], ['src', 'Started from'], ['fish', 'Fish type'], ['start', 'Start kg'], ['final', 'Final kg'], ['dur', 'Duration'], ['status', 'Status']];
+    const active = f.q || f.range !== 'all' || ['samahan', 'device', 'operator', 'src', 'fish', 'power', 'status'].some(k => f[k] !== 'all');
     const dried = list.filter(b => b.status === 'Completed').reduce((a, b) => a + b.final, 0);
     return `
     <div class="filters f4">
@@ -619,7 +624,7 @@
     </div>
     <section class="card" style="padding:4px 12px">
     ${list.length ? `<div class="table-wrap"><table class="tbl lined nowrap"><thead><tr>${cols.map(([k, l]) => `<th class="sortable" data-action="bh-sort" data-k="${k}" aria-sort="${f.sort === k ? (f.dir > 0 ? 'ascending' : 'descending') : 'none'}">${l}${f.sort === k ? (f.dir > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr></thead><tbody>
-      ${shown.map(b => `<tr class="click" data-action="open-batch" data-id="${b.id}" tabindex="0"><td class="nw"><b class="bno">${b.id}</b></td><td class="nw">${fmtShort(b.date)}</td><td>${esc(b.samahan)}</td><td class="nw">${b.device}</td><td>${esc(b.by)}</td><td>${esc(b.fish)}</td><td class="num">${kg(b.start)}</td><td class="num">${kg(b.final)}</td><td class="nw">${b.dur}</td><td class="status strong nw ${b.status === 'Running' ? 'running' : ''}">${statusIcon(b.status)} ${b.status}</td></tr>`).join('')}
+      ${shown.map(b => `<tr class="click" data-action="open-batch" data-id="${b.id}" tabindex="0"><td class="nw"><b class="bno">${b.id}</b></td><td class="nw">${fmtShort(b.date)}</td><td class="wrap">${esc(b.samahan)}</td><td class="nw">${b.device}</td><td class="wrap ${b.src === 'machine' ? 'muted' : ''}">${esc(b.by)}</td><td class="nw">${srcCell(b)}</td><td>${esc(b.fish)}</td><td class="num">${kg(b.start)}</td><td class="num">${kg(b.final)}</td><td class="nw">${b.dur}</td><td class="status strong nw ${b.status === 'Running' ? 'running' : ''}">${statusIcon(b.status)} ${b.status}</td></tr>`).join('')}
       </tbody></table></div>` : `<div class="empty"><b>No batches match your filters</b>Try a different search, date range or filter.<br><br><button class="btn btn-outline" data-action="bh-clear">× Clear filters</button></div>`}
     </section>
     <div class="pager"><span class="muted">Showing ${list.length ? ((f.page - 1) * per + 1) + '–' + ((f.page - 1) * per + shown.length) : 0} of ${list.length} batches</span>
@@ -664,6 +669,13 @@
       if (r.progress >= 100) { clearInterval(tick); setTimeout(() => { r.generating = false; S.lastReport = Object.assign({}, r, { generating: false, progress: 0 }); store.set('agap.lastReport', S.lastReport); go('#/reports/preview'); toast('✓ Your report is ready.'); }, 250); }
     }, 120);
   }
+  function groupOperators(list) {
+    const m = {};
+    list.forEach(b => { const key = b.src === 'machine' ? 'Started on machine' : b.by;
+      const g = m[key] || (m[key] = { name: key, samahan: b.src === 'machine' ? 'Touchscreen · no account' : b.samahan, machine: b.src === 'machine', batches: 0, fresh: 0, dried: 0, devices: new Set() });
+      g.batches++; g.fresh += b.start; if (b.status === 'Completed') g.dried += b.final; g.devices.add(b.device); });
+    return Object.values(m).sort((a, b) => (a.machine - b.machine) || (b.dried - a.dried));
+  }
   function buildReport(cfg) {
     const range = cfg.type === 'custom' ? ['custom', cfg.from, cfg.to] : RANGES[cfg.range];
     const list = BATCHES.filter(b => inRange(b, range) && matches(b, cfg));
@@ -676,15 +688,16 @@
     const title = { weekly: 'Weekly drying report', monthly: 'Monthly drying report', yearly: 'Yearly drying report', custom: 'Custom-range drying report' }[cfg.type];
     const period = cfg.type === 'custom' ? fmtNice(cfg.from) + ' – ' + fmtNice(cfg.to) : range[0];
     const note = range[1] < FIRST_RECORD ? 'Records start ' + fmtNice(FIRST_RECORD) + '; earlier dates have no data.' : '';
-    const scope = [cfg.samahan === 'all' ? 'All samahan' : cfg.samahan, cfg.device === 'all' ? 'All devices' : cfg.device, cfg.operator === 'all' ? 'All operators' : cfg.operator, cfg.fish === 'all' ? 'All fish types' : cfg.fish, cfg.power === 'all' ? 'All power sources' : cfg.power].join(' · ');
+    const scope = [cfg.samahan === 'all' ? 'All samahan' : cfg.samahan, cfg.device === 'all' ? 'All devices' : cfg.device, cfg.operator === 'all' ? 'All operators' : cfg.operator, !cfg.src || cfg.src === 'all' ? 'Phone app and machine' : cfg.src === 'app' ? 'Phone app only' : 'Machine only', cfg.fish === 'all' ? 'All fish types' : cfg.fish, cfg.power === 'all' ? 'All power sources' : cfg.power].join(' · ');
     // batches over time
     let buckets;
     if (cfg.type === 'yearly') buckets = MONTHS.map((m, i) => [m, list.filter(b => +b.date.slice(5, 7) === i + 1).length, m + ' 2026']).slice(+FIRST_RECORD.slice(5, 7) - 1, +TODAY.slice(5, 7));
     else { const from = new Date(range[1] + 'T00:00:00'), to = new Date((range[2] < TODAY ? range[2] : TODAY) + 'T00:00:00'); buckets = [];
       for (let d = new Date(from); d <= to; d.setDate(d.getDate() + 1)) { const iso = d.toISOString ? d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') : ''; buckets.push([String(d.getDate()), list.filter(b => b.date === iso).length, MONTHS[d.getMonth()] + ' ' + d.getDate()]); } }
-    return { cfg, title, period, note, scope, list, done: done.length, running: list.filter(b => b.status === 'Running').length, stopped: list.filter(b => b.status === 'Stopped').length,
+    const fromMachine = list.filter(b => b.src === 'machine').length;
+    return { cfg, title, period, note, scope, list, fromMachine, done: done.length, running: list.filter(b => b.status === 'Running').length, stopped: list.filter(b => b.status === 'Stopped').length,
       fresh: sum(list, 'start'), driedKg, reduction: freshDone ? Math.round((1 - driedKg / freshDone) * 100) : 0, avgDur: Math.floor(avgMin / 60) + ' h ' + String(avgMin % 60).padStart(2, '0') + ' m',
-      byFish, byOperator: group('by'), bySamahan: group('samahan'), buckets, generated: fmtNice(TODAY) + ', ' + NOW_LABEL + ' · ' + S.admin.name };
+      byFish, byOperator: groupOperators(list), bySamahan: group('samahan'), buckets, generated: fmtNice(TODAY) + ', ' + NOW_LABEL + ' · ' + S.admin.name };
   }
   function pageReportPreview() {
     const R = buildReport(S.lastReport);
@@ -702,7 +715,7 @@
       <button class="btn btn-outline" data-action="rep-print">⎙&nbsp; Print</button></div>
     ${!R.list.length ? `<div class="card empty"><b>No batches in this report</b>Try a different period or remove some filters.</div>` : `
     <div class="kpis">
-      <div class="kpi static"><span class="k-label">Total batches</span><span class="k-value">${R.list.length}</span><span class="k-sub">${R.done} done · ${R.running} running · ${R.stopped} stopped</span></div>
+      <div class="kpi static"><span class="k-label">Total batches</span><span class="k-value">${R.list.length}</span><span class="k-sub">${R.done} done · ${R.running} running · ${R.stopped} stopped · ${R.fromMachine} from machine</span></div>
       <div class="kpi static hero"><span class="k-label">Total fish dried</span><span class="k-value">${fmtInt(R.driedKg)} kg</span><span class="k-sub">Final weight · completed batches</span></div>
       <div class="kpi static"><span class="k-label">Fresh fish loaded</span><span class="k-value">${fmtInt(R.fresh)} kg</span><span class="k-sub">All batches in this report</span></div>
       <div class="kpi static"><span class="k-label">Avg. duration</span><span class="k-value">${R.avgDur}</span><span class="k-sub">Completed batches only</span></div>
@@ -720,28 +733,29 @@
       <div class="dbars" role="img" aria-label="Batches over time">${R.buckets.map(o => `<div class="col"><span class="v">${o[1] || ''}</span><span class="b" style="height:${Math.round(o[1] / maxB * 96)}px" tabindex="0" data-tip="<b>${o[2] || o[0]}</b> · ${o[1]} batches"></span><small>${o[0]}</small></div>`).join('')}</div></section>
     <div class="grid-half stack-md">
       <section class="card"><h2 style="margin-bottom:8px">Operators</h2><div class="table-wrap"><table class="tbl lined"><thead><tr><th>Operator</th><th>Samahan</th><th class="num">Batches</th><th class="num">Fish dried</th></tr></thead><tbody>
-        ${R.byOperator.map(o => `<tr><td><b>${esc(o.name)}</b></td><td>${esc(o.samahan)}</td><td class="num">${o.batches}</td><td class="num">${fmtInt(o.dried)} kg</td></tr>`).join('')}</tbody></table></div></section>
+        ${R.byOperator.map(o => `<tr class="${o.machine ? 'machine-row' : ''}"><td><b>${esc(o.name)}</b>${o.machine ? `<br><small class="muted">${Array.from(o.devices).sort().join(', ')}</small>` : ''}</td><td>${esc(o.samahan)}</td><td class="num">${o.batches}</td><td class="num">${fmtInt(o.dried)} kg</td></tr>`).join('')}</tbody></table></div>
+        <p class="hint" style="margin-top:10px">${R.fromMachine} of ${R.list.length} batches were started on the machine’s touchscreen, which has no member account, so they’re listed by device.</p></section>
       <section class="card"><h2 style="margin-bottom:8px">Association summary</h2><div class="table-wrap"><table class="tbl lined"><thead><tr><th>Samahan</th><th class="num">Batches</th><th class="num">Fish dried</th><th class="num">Avg. duration</th></tr></thead><tbody>
         ${R.bySamahan.map(o => { const m = o.done ? Math.round(o.mins / o.done) : 0; return `<tr><td><b>${esc(o.name)}</b></td><td class="num">${o.batches}</td><td class="num">${fmtInt(o.dried)} kg</td><td class="num">${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} m</td></tr>`; }).join('')}</tbody></table></div></section>
     </div>
     <section class="card"><div class="card-head"><div><h2>Batch list</h2><p class="sub">${R.list.length} batches · every batch number in this report</p></div>${R.list.length > 12 ? `<button class="link-btn no-print" data-action="rep-showall">${S.rep.showAll ? 'Show first 12' : 'Show all ' + R.list.length}</button>` : ''}</div>
-      <div class="table-wrap"><table class="tbl lined"><thead><tr><th>Batch no.</th><th>Date</th><th>Samahan</th><th>Device</th><th>Operator</th><th>Fish type</th><th class="num">Start kg</th><th class="num">Final kg</th><th>Status</th></tr></thead><tbody>
-      ${listShown.map(b => `<tr class="click" data-action="open-batch" data-id="${b.id}"><td class="nw"><b class="bno">${b.id}</b></td><td class="nw">${fmtShort(b.date)}</td><td>${esc(b.samahan)}</td><td class="nw">${b.device}</td><td>${esc(b.by)}</td><td>${esc(b.fish)}</td><td class="num">${kg(b.start)}</td><td class="num">${kg(b.final)}</td><td class="status nw ${b.status === 'Running' ? 'running' : ''}">${statusIcon(b.status)} ${b.status}</td></tr>`).join('')}
+      <div class="table-wrap"><table class="tbl lined"><thead><tr><th>Batch no.</th><th>Date</th><th>Samahan</th><th>Device</th><th>Operator</th><th>Started from</th><th>Fish type</th><th class="num">Start kg</th><th class="num">Final kg</th><th>Status</th></tr></thead><tbody>
+      ${listShown.map(b => `<tr class="click" data-action="open-batch" data-id="${b.id}"><td class="nw"><b class="bno">${b.id}</b></td><td class="nw">${fmtShort(b.date)}</td><td>${esc(b.samahan)}</td><td class="nw">${b.device}</td><td class="${b.src === 'machine' ? 'muted' : ''}">${esc(b.by)}</td><td class="nw">${srcCell(b)}</td><td>${esc(b.fish)}</td><td class="num">${kg(b.start)}</td><td class="num">${kg(b.final)}</td><td class="status nw ${b.status === 'Running' ? 'running' : ''}">${statusIcon(b.status)} ${b.status}</td></tr>`).join('')}
       </tbody></table></div></section>`}
     <p class="foot-note">Generated ${esc(R.generated)}</p>`;
   }
 
   function reportCSV(R) {
     const rows = [['AGAP Web — ' + R.title], ['Period', R.period], ['Filters', R.scope], ['Generated', R.generated]].concat(R.note ? [['Note', R.note]] : [], [[]],
-      [['SUMMARY'], ['Total batches', R.list.length], ['Completed', R.done], ['Running', R.running], ['Stopped', R.stopped], ['Total fish dried (kg)', R.driedKg.toFixed(1)], ['Fresh fish loaded (kg)', R.fresh.toFixed(1)], ['Average duration', R.avgDur], ['Weight reduction', R.reduction + '%'], [],
+      [['SUMMARY'], ['Total batches', R.list.length], ['Started on machine', R.fromMachine], ['Completed', R.done], ['Running', R.running], ['Stopped', R.stopped], ['Total fish dried (kg)', R.driedKg.toFixed(1)], ['Fresh fish loaded (kg)', R.fresh.toFixed(1)], ['Average duration', R.avgDur], ['Weight reduction', R.reduction + '%'], [],
       ['KILOGRAMS DRIED BY FISH TYPE'], ['Fish type', 'Batches', 'Fresh loaded (kg)', 'Fish dried (kg)', 'Share of dried']]);
     R.byFish.forEach(r => rows.push([r.fish, r.batches, r.kg.toFixed(1), r.dried.toFixed(1), (R.driedKg ? Math.round(r.dried / R.driedKg * 100) : 0) + '%']));
     rows.push(['TOTAL', R.list.length, R.fresh.toFixed(1), R.driedKg.toFixed(1), '100%'], [], ['OPERATORS'], ['Operator', 'Samahan', 'Batches', 'Fish dried (kg)']);
-    R.byOperator.forEach(o => rows.push([o.name, o.samahan, o.batches, o.dried.toFixed(1)]));
+    R.byOperator.forEach(o => rows.push([o.name + (o.machine ? ' (' + Array.from(o.devices).sort().join(', ') + ')' : ''), o.samahan, o.batches, o.dried.toFixed(1)]));
     rows.push([], ['ASSOCIATIONS'], ['Samahan', 'Batches', 'Fish dried (kg)']);
     R.bySamahan.forEach(o => rows.push([o.name, o.batches, o.dried.toFixed(1)]));
-    rows.push([], ['BATCH LIST'], ['Batch no.', 'Date', 'Start time', 'Samahan', 'Device', 'Operator', 'Fish type', 'Start kg', 'Final kg', 'Duration', 'Avg. temp (°C)', 'Power source', 'Status']);
-    R.list.forEach(b => rows.push([b.id, b.date, b.time, b.samahan, b.device, b.by, b.fish, b.start, b.final == null ? '' : b.final, b.dur, b.temp, b.power, b.status]));
+    rows.push([], ['BATCH LIST'], ['Batch no.', 'Date', 'Start time', 'Samahan', 'Device', 'Operator', 'Started from', 'Fish type', 'Start kg', 'Final kg', 'Duration', 'Avg. temp (°C)', 'Power source', 'Status']);
+    R.list.forEach(b => rows.push([b.id, b.date, b.time, b.samahan, b.device, b.by, SRC_LABEL[b.src], b.fish, b.start, b.final == null ? '' : b.final, b.dur, b.temp, b.power, b.status]));
     return rows;
   }
   function reportPDF(R) {
@@ -758,7 +772,8 @@
     const section = t => { ensure(40); doc.text(M, y + 12, t, { size: 13, bold: true }); y += 24; };
     const table = (cols, rows, opts) => {
       opts = opts || {};
-      const head = () => { doc.rect(M, y, PW, 20, '#eaf3ff'); let x = M; cols.forEach(c => { doc.text(c.align === 'right' ? x + c.w - 6 : x + 6, y + 13.5, c.h, { size: 8.5, bold: true, color: '#4a5b7a', align: c.align, maxW: c.w - 10 }); x += c.w; }); y += 20; };
+      const pad = opts.pad || 6, fs = opts.size || 9;
+      const head = () => { doc.rect(M, y, PW, 20, '#eaf3ff'); let x = M; cols.forEach(c => { doc.text(c.align === 'right' ? x + c.w - pad : x + pad, y + 13.5, c.h, { size: fs - 0.5, bold: true, color: '#4a5b7a', align: c.align, maxW: c.w - pad * 2 }); x += c.w; }); y += 20; };
       head();
       rows.forEach((r, ri) => {
         if (ensure(18)) head();
@@ -766,8 +781,8 @@
         if (isTotal) doc.rect(M, y, PW, 18, '#f5f9ff');
         let x = M; cols.forEach((c, ci) => {
           let v = r[ci];
-          if (c.swatch && !isTotal) { doc.rect(x + 6, y + 5, 8, 8, fishColor(v)); }
-          doc.text(c.align === 'right' ? x + c.w - 6 : x + 6 + (c.swatch && !isTotal ? 12 : 0), y + 12.5, v, { size: 9, bold: isTotal || c.bold, align: c.align, maxW: c.w - 12 });
+          if (c.swatch && !isTotal) { doc.rect(x + pad, y + 5, 8, 8, fishColor(v)); }
+          doc.text(c.align === 'right' ? x + c.w - pad : x + pad + (c.swatch && !isTotal ? 12 : 0), y + 12.5, v, { size: fs, bold: isTotal || c.bold, align: c.align, maxW: c.w - pad * 2 });
           x += c.w;
         });
         doc.line(M, y + 18, M + PW, y + 18, '#e3ecf8'); y += 18;
@@ -785,12 +800,13 @@
     table([{ h: 'Fish type', w: 165, swatch: true }, { h: 'Batches', w: 70, align: 'right' }, { h: 'Fresh fish loaded', w: 110, align: 'right' }, { h: 'Fish dried', w: 100, align: 'right', bold: true }, { h: 'Share of dried', w: PW - 445, align: 'right' }],
       R.byFish.map(r => [r.fish, String(r.batches), fmtInt(r.kg) + ' kg', fmtInt(r.dried) + ' kg', (R.driedKg ? Math.round(r.dried / R.driedKg * 100) : 0) + '%']).concat([['TOTAL', String(R.list.length), fmtInt(R.fresh) + ' kg', fmtInt(R.driedKg) + ' kg', '100%']]), { total: true });
     section('Operators');
-    table([{ h: 'Operator', w: 170, bold: true }, { h: 'Samahan', w: 150 }, { h: 'Batches', w: 80, align: 'right' }, { h: 'Fish dried', w: PW - 400, align: 'right' }], R.byOperator.map(o => [o.name, o.samahan, String(o.batches), fmtInt(o.dried) + ' kg']));
+    table([{ h: 'Operator', w: 170, bold: true }, { h: 'Samahan', w: 150 }, { h: 'Batches', w: 80, align: 'right' }, { h: 'Fish dried', w: PW - 400, align: 'right' }], R.byOperator.map(o => [o.machine ? 'Started on machine' : o.name, o.machine ? 'No account · ' + o.devices.size + ' devices' : o.samahan, String(o.batches), fmtInt(o.dried) + ' kg']));
+    if (R.fromMachine) { y -= 6; doc.text(M, y, R.fromMachine + ' of ' + R.list.length + ' batches were started on the machine touchscreen (no member account) and are listed by device.', { size: 8.5, color: '#4a5b7a', maxW: PW }); y += 16; }
     section('Association summary');
     table([{ h: 'Samahan', w: 220, bold: true }, { h: 'Batches', w: 100, align: 'right' }, { h: 'Fish dried', w: PW - 320, align: 'right' }], R.bySamahan.map(o => [o.name, String(o.batches), fmtInt(o.dried) + ' kg']));
     section('Batch list (' + R.list.length + ' batches)');
-    table([{ h: 'Batch no.', w: 56, bold: true }, { h: 'Date', w: 50 }, { h: 'Samahan', w: 82 }, { h: 'Device', w: 58 }, { h: 'Operator', w: 92 }, { h: 'Fish type', w: 64 }, { h: 'Start kg', w: 40, align: 'right' }, { h: 'Final kg', w: 40, align: 'right' }, { h: 'Status', w: PW - 482 }],
-      R.list.map(b => [b.id, fmtShort(b.date), b.samahan, b.device, b.by, b.fish, kg(b.start), b.final == null ? '-' : kg(b.final), b.status]));
+    table([{ h: 'Batch no.', w: 46, bold: true }, { h: 'Date', w: 37 }, { h: 'Samahan', w: 76 }, { h: 'Device', w: 47 }, { h: 'Operator', w: 98 }, { h: 'From', w: 46 }, { h: 'Fish type', w: 56 }, { h: 'Start', w: 28, align: 'right' }, { h: 'Final', w: 28, align: 'right' }, { h: 'Status', w: PW - 462 }],
+      R.list.map(b => [b.id, fmtShort(b.date), b.samahan, b.device, b.src === 'machine' ? b.device + ' (touchscreen)' : b.by, SRC_LABEL[b.src], b.fish, kg(b.start), b.final == null ? '-' : kg(b.final), b.status]), { size: 7.6, pad: 4 });
     const n = doc.pages.length;
     doc.pages.forEach((ops, i) => { doc.ops = ops; doc.line(M, doc.H - 34, doc.W - M, doc.H - 34, '#cddef4'); doc.text(M, doc.H - 22, 'Generated ' + R.generated, { size: 8, color: '#4a5b7a' }); doc.text(doc.W - M, doc.H - 22, 'Page ' + (i + 1) + ' of ' + n, { size: 8, color: '#4a5b7a', align: 'right' }); });
     return doc.output();
@@ -1002,18 +1018,18 @@
       case 'dev-refresh': S.dev.loading = true; render(); setTimeout(() => { S.dev.loading = false; render(); toast('✓ Device list refreshed (demo data)'); }, 900); break;
       case 'dev-tile': S.dev.status = d.v; S.dev.page = 1; history.replaceState(null, '', '#/devices'); render(); break;
       case 'mon-refresh': S.mon.loading = true; render(); setTimeout(() => { S.mon.loading = false; render(); toast('✓ Readings refreshed (demo data)'); }, 800); break;
-      case 'bh-clear': Object.assign(S.bh, { q: '', range: 'all', samahan: 'all', device: 'all', operator: 'all', fish: 'all', power: 'all', status: 'all', page: 1 }); history.replaceState(null, '', '#/reports'); render(); break;
+      case 'bh-clear': Object.assign(S.bh, { q: '', range: 'all', samahan: 'all', device: 'all', operator: 'all', src: 'all', fish: 'all', power: 'all', status: 'all', page: 1 }); history.replaceState(null, '', '#/reports'); render(); break;
       case 'bh-sort': if (S.bh.sort === d.k) S.bh.dir *= -1; else { S.bh.sort = d.k; S.bh.dir = (d.k === 'date' || d.k === 'id') ? -1 : 1; } S.bh.page = 1; render(); break;
       case 'bh-page': S.bh.page += +d.d; render(); break;
-      case 'bh-export': { const list = historyList(); download('AGAP_batch_history.csv', [['Batch no.', 'Date', 'Start time', 'Samahan', 'Device', 'Operator', 'Fish type', 'Start kg', 'Final kg', 'Duration', 'Avg. temp (°C)', 'Power source', 'Status']].concat(list.map(b => [b.id, b.date, b.time, b.samahan, b.device, b.by, b.fish, b.start, b.final == null ? '' : b.final, b.dur, b.temp, b.power, b.status]))); toast(`✓ ${list.length} batches exported (CSV).`); break; }
+      case 'bh-export': { const list = historyList(); download('AGAP_batch_history.csv', [['Batch no.', 'Date', 'Start time', 'Samahan', 'Device', 'Operator', 'Started from', 'Fish type', 'Start kg', 'Final kg', 'Duration', 'Avg. temp (°C)', 'Power source', 'Status']].concat(list.map(b => [b.id, b.date, b.time, b.samahan, b.device, b.by, SRC_LABEL[b.src], b.fish, b.start, b.final == null ? '' : b.final, b.dur, b.temp, b.power, b.status]))); toast(`✓ ${list.length} batches exported (CSV).`); break; }
       case 'export-batch': { const b = BATCHES.find(x => x.id === d.id), det = batchDetail(b);
-        const rows = [['Batch no.', b.id], ['Date', b.date], ['Start time', b.time], ['Samahan', b.samahan], ['Device', b.device], ['Operator', b.by], ['Fish type', b.fish], ['Start kg', b.start], ['Final kg', b.final == null ? '' : b.final], ['Duration', b.dur], ['Avg. temp (°C)', b.temp], ['Power source', b.power], ['Status', b.status], [], ['Time', 'Weight (kg)']].concat(det.readings, [[], ['Operator notes', det.note.replace(/[“”]/g, '')]]);
+        const rows = [['Batch no.', b.id], ['Date', b.date], ['Start time', b.time], ['Samahan', b.samahan], ['Device', b.device], ['Operator', b.by], ['Started from', SRC_LABEL[b.src]], ['Fish type', b.fish], ['Start kg', b.start], ['Final kg', b.final == null ? '' : b.final], ['Duration', b.dur], ['Avg. temp (°C)', b.temp], ['Power source', b.power], ['Status', b.status], [], ['Time', 'Weight (kg)']].concat(det.readings, [[], ['Operator notes', det.note.replace(/[“”]/g, '')]]);
         download(`AGAP_${b.id}.csv`, rows); toast(`✓ Batch ${b.id} exported.`); break; }
       case 'rep-type': S.rep.type = d.v; render(); break;
       case 'rep-fmt': S.rep.fmt = d.v; render(); break;
       case 'rep-generate': S.rep.showAll = false; startGenerate(); break;
       case 'rep-download': downloadReport(S.lastReport || S.rep, d.fmt); break;
-      case 'recent-download': { const x = RECENT_REPORTS[+d.i]; downloadReport(Object.assign({}, S.rep, { type: x.type, range: x.range, samahan: 'all', device: 'all', operator: 'all', fish: 'all', power: 'all' }), x.fmt); break; }
+      case 'recent-download': { const x = RECENT_REPORTS[+d.i]; downloadReport(Object.assign({}, S.rep, { type: x.type, range: x.range, samahan: 'all', device: 'all', operator: 'all', src: 'all', fish: 'all', power: 'all' }), x.fmt); break; }
       case 'rep-showall': S.rep.showAll = !S.rep.showAll; render(); break;
       case 'rep-print': window.print(); break;
       case 'fish-metric': S.fish.metric = d.v; render(); break;
